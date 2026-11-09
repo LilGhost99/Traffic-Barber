@@ -185,6 +185,7 @@ function prepararHorario() {
   }
 }
 document.addEventListener("tb-agenda", (e) => { agendaVivo = e.detail; prepararHorario(); });
+document.addEventListener("tb-servicios", pintarPrecios);   // precios cambiados en el panel
 
 // ---------- Barra de navegación abajo (solo en celular) ----------
 function barraApp() {

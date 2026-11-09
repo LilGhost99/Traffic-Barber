@@ -387,3 +387,26 @@ p .link-btn{margin:0;min-height:0;font-size:inherit}
   .t3d:not(.activa) .t3d-in{animation:flota 6s ease-in-out infinite}
 }
 @keyframes flota{0%,100%{translate:0 0}50%{translate:0 -5px}}
+
+/* ---------- Precios y servicios (panel) ---------- */
+.sv-lista{display:grid;gap:8px;margin-top:16px}
+.sv-fila{border:1px solid var(--line);background:var(--surface);border-radius:14px;overflow:hidden}
+.sv-fila.abierta{border-color:var(--gold)}
+.sv-top{display:flex;align-items:center;gap:10px;padding:8px 10px 8px 14px}
+.sv-nom{flex:1;min-width:0;min-height:48px;display:flex;flex-direction:column;justify-content:center;gap:2px;text-align:left;background:none;border:0;padding:0;color:var(--text);font:inherit;cursor:pointer}
+.sv-nom b{font-size:16px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sv-nom span{font-size:13px;color:var(--muted)}
+.sv-fila.oculto .sv-nom b{color:var(--muted)}
+.sv-precio{flex:0 0 108px;flex-direction:row;align-items:center;gap:0;position:relative}
+.sv-precio span{position:absolute;left:12px;font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:20px;color:var(--gold);pointer-events:none}
+.sv-precio input{padding:8px 8px 8px 26px;min-height:46px;font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:22px;color:var(--gold);-moz-appearance:textfield}
+.sv-precio input::-webkit-outer-spin-button,.sv-precio input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.sv-mas{display:grid;gap:14px;padding:14px;border-top:1px solid var(--line);background:#0C0C0C}
+.sv-opc{display:flex;align-items:flex-start;gap:12px}
+.sv-opc .sw{flex-shrink:0}
+.sv-opc b{font-size:15px}
+.sv-opc p{margin:2px 0 0;font-size:13px;line-height:1.45}
+.sv-acc{display:flex;gap:8px;align-items:center}
+.sv-acc .btn{min-height:44px;padding:0 14px;font-size:15px}
+.sv-guardar{position:sticky;bottom:calc(84px + env(safe-area-inset-bottom));z-index:5;margin-top:12px;padding:8px 0;background:linear-gradient(transparent,var(--bg) 35%)}
+.sv-guardar .btn:disabled{opacity:.45}

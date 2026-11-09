@@ -274,17 +274,20 @@ function msgWA(c, tipo) {
 function abrir(c) {
   abierta = c.id;
   const d = deISO(c.fecha);
+  const sinTel = !c.telefono;   // apartó solo con su nombre
   const datos = [
-    `📱 ${escapar(c.telefono)}`,
+    sinTel ? "👤 Solo nombre · sin tarjeta ni WhatsApp" : `📱 ${escapar(c.telefono)}`,
     c.precio ? `💵 $${c.precio}` : "",
     c.promo ? `🎁 Promo: ${escapar(c.promo)}` : "",
     c.comentario ? `📝 ${escapar(c.comentario)}` : ""
   ].filter(Boolean).map(x => `<div>${x}</div>`).join("");
   const ESTADO = { pendiente: "Nueva · por confirmar", confirmada: "✓ Confirmada", atendida: "✓ Ya se atendió" };
   let acc = "";
-  if (c.estado === "pendiente") acc += `<a class="b prim" href="${msgWA(c, "confirmar")}" target="_blank" rel="noopener" data-acc="confirmar">✓ Confirmar y avisar</a>`;
-  if (c.estado === "confirmada") acc += `<a class="b sec" href="${msgWA(c, "recordar")}" target="_blank" rel="noopener">Mandar recordatorio</a>`;
-  acc += `<div class="dos"><a class="b sec" href="https://wa.me/${waNum(c.telefono)}" target="_blank" rel="noopener">WhatsApp</a><a class="b sec" href="tel:+${waNum(c.telefono)}">Llamar</a></div>`;
+  if (c.estado === "pendiente") acc += sinTel
+    ? `<button class="b prim" type="button" data-acc="confirmar">✓ Confirmar</button>`
+    : `<a class="b prim" href="${msgWA(c, "confirmar")}" target="_blank" rel="noopener" data-acc="confirmar">✓ Confirmar y avisar</a>`;
+  if (c.estado === "confirmada" && !sinTel) acc += `<a class="b sec" href="${msgWA(c, "recordar")}" target="_blank" rel="noopener">Mandar recordatorio</a>`;
+  if (!sinTel) acc += `<div class="dos"><a class="b sec" href="https://wa.me/${waNum(c.telefono)}" target="_blank" rel="noopener">WhatsApp</a><a class="b sec" href="tel:+${waNum(c.telefono)}">Llamar</a></div>`;
   if (c.estado !== "atendida") acc += `<button class="b txt" type="button" data-acc="cancelar">Cancelar cita</button>`;
   acc += `<button class="b sec" type="button" data-acc="cerrar">Cerrar</button>`;
   $("hoja").innerHTML = `<div class="asa"></div>

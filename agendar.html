@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,800;1,800;1,900&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="colores.css?v=11">
-<link rel="stylesheet" href="sitio.css?v=11">
+<link rel="stylesheet" href="sitio.css?v=12">
 <script src="animaciones.js" defer></script>
 <script type="module" src="sitio.js"></script>
 <script type="module" src="datos.js"></script>
@@ -97,8 +97,13 @@
           <legend class="paso-t"><span class="n" data-num>4</span> Tus datos</legend>
           <div id="yaTengo" class="ya-tengo hidden"></div>
           <div id="datosNuevos" class="campos">
-            <p class="muted" style="margin:0">Con tus datos te creamos tu <b style="color:var(--text)">tarjeta de sellos gratis</b> y aquí se te sella cada visita.</p>
+            <div id="modoDatos" class="modo-datos hidden" role="group" aria-label="Cómo quieres apartar">
+              <button type="button" data-modo="tarjeta" aria-pressed="true"><b>Con tarjeta de sellos</b><span>Gratis · juntas premios</span></button>
+              <button type="button" data-modo="nombre" aria-pressed="false"><b>Solo mi nombre</b><span>Sin tarjeta ni premios</span></button>
+            </div>
+            <p class="muted" style="margin:0" id="txtModo">Con tus datos te creamos tu <b style="color:var(--text)">tarjeta de sellos gratis</b> y aquí se te sella cada visita.</p>
             <label>Nombre<input id="nombre" autocomplete="given-name" maxlength="40" placeholder="Cómo te llamas"></label>
+            <div id="camposTarjeta" class="campos">
             <label>WhatsApp<span class="hint">10 dígitos · USA: 1 + 10</span><input id="telefono" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="11" placeholder="7711234567"></label>
             <div class="campo-cumple">
               <span class="etiqueta">Tu cumpleaños <span class="hint">· solo día y mes, para tu regalo</span></span>
@@ -108,6 +113,7 @@
               </div>
             </div>
             <label class="check"><input id="acepto" type="checkbox"><span>Acepto el <a href="privacidad.html" target="_blank" rel="noopener">aviso de privacidad</a>. Usamos tus datos solo para tu cita, tu tarjeta y promociones de la barbería.</span></label>
+            </div>
           </div>
           <label style="margin-top:14px">¿Algo que debamos saber? <span class="hint">Opcional, ej. “es para mi hijo”</span>
             <textarea id="comentario" maxlength="120" rows="2"></textarea>
@@ -129,7 +135,7 @@
     <div id="vistaListo" class="listo hidden" tabindex="-1">
       <div class="palomita" aria-hidden="true"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#050505" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
       <h2 class="display">¡Listo! <span class="script">cita apartada</span></h2>
-      <p class="lead-c">Tu hora ya quedó apartada a tu nombre. Te confirmamos por WhatsApp. Si quieres, avísanos tú también.</p>
+      <p class="lead-c" id="leadListo">Tu hora ya quedó apartada a tu nombre. Te confirmamos por WhatsApp. Si quieres, avísanos tú también.</p>
       <div class="ticket" id="ticket"></div>
       <a class="btn btn-primary btn-block" id="btnWhats" target="_blank" rel="noopener"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-12.4 7.4L3 21l2.1-5.4A8.4 8.4 0 1 1 21 11.5z"/></svg> Avisar por WhatsApp</a>
       <a class="btn btn-ghost btn-block" href="tarjeta.html" id="btnTarjeta">Ver mi tarjeta de sellos</a>

@@ -117,3 +117,26 @@ export function horaBonita(hhmm) {
   const m = aMinH(hhmm), h = Math.floor(m / 60), mm = m % 60;
   return `${((h + 11) % 12) + 1}${mm ? ":" + String(mm).padStart(2, "0") : ""} ${h < 12 ? "am" : "pm"}`;
 }
+
+// ---------- Servicios y precios que el barbero cambia desde el panel ----------
+// Se guardan en config/servicios: { lista: [{ id, nombre, precio, min, desde, agenda }], soloNombre }
+//   agenda: false = no se puede agendar en la página (solo sale en la caja del panel)
+// Si todavía no existe, se usan los de firebase-config.js.
+export function serviciosDe(data) {
+  if (!data || !Array.isArray(data.lista)) return null;
+  const lista = data.lista
+    .filter((s) => s && s.id && String(s.nombre || "").trim() && Number(s.precio) >= 0)
+    .map((s) => ({
+      id: String(s.id), nombre: String(s.nombre).trim(),
+      sinCita: Number(s.precio), conCita: Number(s.precio),
+      min: Number(s.min) || 40, desde: !!s.desde, soloCaja: s.agenda === false
+    }));
+  return lista.length ? lista : null;
+}
+// Cambia NEGOCIO.servicios en su lugar (todas las páginas leen de ahí). Devuelve true si cambió algo.
+export function aplicarServicios(NEGOCIO, data) {
+  const lista = serviciosDe(data);
+  if (!lista) return false;
+  NEGOCIO.servicios.splice(0, NEGOCIO.servicios.length, ...lista);
+  return true;
+}

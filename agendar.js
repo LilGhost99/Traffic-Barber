@@ -1,6 +1,6 @@
 // Agendar cita: elige servicio, día (calendario) y hora → se crea la tarjeta (si no tiene),
 // se aparta la hora en "ocupados" y se guarda la cita. Todo cae directo en el panel.
-import { db, configurado, MESES, escapar, diaDe, horasCitaDe, chocaHora, horaBonita, durDe } from "./firebase.js";
+import { db, configurado, MESES, escapar, diaDe, horasCitaDe, chocaHora, horaBonita, durDe, aplicarServicios } from "./firebase.js";
 import { NEGOCIO } from "./firebase-config.js";
 import { collection, addDoc, doc, getDoc, getDocs, serverTimestamp, writeBatch, onSnapshot, query, where } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
@@ -24,6 +24,8 @@ function guardarId(id) { try { localStorage.setItem(CLAVE, id); } catch {} }
 
 let cliente = null;        // tarjeta con la que se agenda { id, nombre, telefono, sellos }
 let otraPersona = false;   // "No soy yo": no se guarda la tarjeta nueva en este celular
+let soloNombre = false;    // el barbero lo prende en el panel: deja apartar solo con el nombre (sin tarjeta)
+let modo = "tarjeta";      // "tarjeta" = con sus datos y tarjeta de sellos · "nombre" = solo el nombre, sin tarjeta
 let promo = "";            // título de la promo validada
 let promoInfo = null;      // { titulo, tipo, valor, servicioId, dias } si la promo trae descuento
 const DIAS_PROMO = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
@@ -47,7 +49,7 @@ function precioCon(s, fecha) {
 
 // ---------- Servicios ----------
 function pintarServicios() {
-  const pre = params.get("servicio");
+  const pre = valor("servicio") || params.get("servicio");
   $("opServicios").innerHTML = NEGOCIO.servicios.filter((s) => !s.soloCaja).map((s) => `
     <label class="opcion"><input type="radio" name="servicio" value="${escapar(s.id)}"${s.id === pre ? " checked" : ""}>
       <span class="o-cuerpo"><span class="o-nombre">${escapar(s.nombre)}${s.sinCita !== s.conCita ? `<small>Sin cita ${pesos(s.sinCita)}</small>` : ""}</span>
@@ -157,7 +159,30 @@ function escucharOcupados() {
     agenda = snap.exists() ? snap.data() : null;
     pintarDias(); pintarHoras(); resumen();
   }, (ex) => console.error(ex));
+  // Precios y servicios que el barbero cambia en el panel
+  onSnapshot(doc(db, "config", "servicios"), (snap) => {
+    const d = snap.exists() ? snap.data() : null;
+    soloNombre = !!(d && d.soloNombre);
+    if (!soloNombre) modo = "tarjeta";
+    pintarModo();
+    if (aplicarServicios(NEGOCIO, d)) { pintarServicios(); pintarDias(); pintarHoras(); resumen(); }
+  }, (ex) => console.error(ex));
 }
+
+// ---------- Con tarjeta o solo el nombre ----------
+function pintarModo() {
+  $("modoDatos").classList.toggle("hidden", !soloNombre);
+  $("modoDatos").querySelectorAll("[data-modo]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.modo === modo)));
+  $("camposTarjeta").classList.toggle("hidden", modo === "nombre");
+  $("txtModo").innerHTML = modo === "nombre"
+    ? "Apartas solo con tu nombre. <b style=\"color:var(--text)\">Sin tarjeta no juntas sellos ni premios.</b>"
+    : "Con tus datos te creamos tu <b style=\"color:var(--text)\">tarjeta de sellos gratis</b> y aquí se te sella cada visita.";
+}
+$("modoDatos").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-modo]");
+  if (!b) return;
+  modo = b.dataset.modo; pintarModo(); quitarFalta();
+});
 
 // ---------- ¿Ya tiene tarjeta en este celular? ----------
 function mostrarNuevos() {
@@ -242,11 +267,24 @@ function prepararCumple() {
 }
 
 // ---------- Apartar ----------
-function error(t) {
-  $("errorCita").textContent = t;
-  $("errorCita").classList.remove("hidden");
-  $("errorCita").scrollIntoView({ behavior: "smooth", block: "center" });
+// Muestra el error dentro del paso que falta y brinca hasta ahí. `donde` = un elemento de ese paso.
+function quitarFalta() {
+  document.querySelectorAll(".paso.falta").forEach((p) => p.classList.remove("falta"));
+  $("errorCita").classList.add("hidden");
 }
+function error(t, donde) {
+  const caja = $("errorCita");
+  quitarFalta();
+  caja.textContent = t;
+  caja.classList.remove("hidden");
+  const paso = donde && donde.closest(".paso");
+  if (!paso) { document.querySelector(".resumen-bar").before(caja); caja.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+  paso.querySelector(".paso-t").after(caja);
+  paso.classList.add("falta");
+  paso.scrollIntoView({ behavior: "smooth", block: "start" });
+  if (donde.matches("input:not([type=checkbox]), select")) setTimeout(() => donde.focus({ preventScroll: true }), 450);
+}
+$("formCita").addEventListener("input", (e) => { if (e.target.closest(".paso.falta")) quitarFalta(); });
 
 $("formCita").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -255,21 +293,27 @@ $("formCita").addEventListener("submit", async (e) => {
   const servicio = NEGOCIO.servicios.find((x) => x.id === valor("servicio"));
   const fecha = valor("dia"), hora = valor("hora"), barbero = valor("barbero");
   const comentario = $("comentario").value.trim().slice(0, 120);
-  if (!servicio) return error("Elige qué te vamos a hacer.");
-  if (!fecha) return error("Elige el día de tu cita.");
-  if (!hora) return error("Elige la hora de tu cita.");
-  if (estaOcupada(fecha, hora)) return error("Esa hora ya está ocupada. Elige otra.");
+  if (!servicio) return error("Te falta elegir qué te vamos a hacer.", $("opServicios"));
+  if (!fecha) return error("Te falta elegir el día de tu cita.", $("opDias"));
+  if (!hora) return error("Te falta elegir la hora de tu cita.", $("opHoras"));
+  if (estaOcupada(fecha, hora)) return error("Esa hora ya está ocupada. Elige otra.", $("opHoras"));
 
   let nombre, telefono, cumple;
+  const sinTarjeta = !cliente && soloNombre && modo === "nombre";   // solo el nombre: no se crea tarjeta
   if (cliente) { nombre = cliente.nombre; telefono = cliente.telefono; }
+  else if (sinTarjeta) {
+    nombre = $("nombre").value.trim();
+    telefono = "";
+    if (!nombre) return error("Te falta escribir tu nombre.", $("nombre"));
+  }
   else {
     nombre = $("nombre").value.trim();
     telefono = $("telefono").value.trim();
     const d = Number($("dia").value), m = Number($("mes").value);
-    if (!nombre) return error("Escribe tu nombre.");
-    if (!/^([2-9]\d{9}|1\d{10})$/.test(telefono)) return error("Tu WhatsApp debe tener 10 dígitos (USA: 1 + 10 dígitos).");
-    if (!d || !m) return error("Elige el día y mes de tu cumpleaños.");
-    if (!$("acepto").checked) return error("Necesitas aceptar el aviso de privacidad.");
+    if (!nombre) return error("Te falta escribir tu nombre.", $("nombre"));
+    if (!/^([2-9]\d{9}|1\d{10})$/.test(telefono)) return error("Tu WhatsApp debe tener 10 dígitos (USA: 1 + 10 dígitos).", $("telefono"));
+    if (!d || !m) return error("Te falta el día y mes de tu cumpleaños.", $(d ? "mes" : "dia"));
+    if (!$("acepto").checked) return error("Te falta aceptar el aviso de privacidad.", $("acepto"));
     cumple = String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0");
   }
 
@@ -278,7 +322,7 @@ $("formCita").addEventListener("submit", async (e) => {
   btn.disabled = true; btn.textContent = "Apartando…";
   try {
     let nuevaTarjeta = false;
-    if (!cliente) {
+    if (!cliente && !sinTarjeta) {
       const ref = await addDoc(collection(db, "clientes"), {
         nombre, telefono, cumple, sellos: 0, facialCanjeado: false, tarjetas: 0, creado: serverTimestamp()
       });
@@ -294,7 +338,7 @@ $("formCita").addEventListener("submit", async (e) => {
       nombre, telefono,
       servicioId: servicio.id, servicio: servicio.nombre, precio: cobro.precio, precioNormal: cobro.normal,
       fecha, hora, min: servicio.min || 60, promo, barbero, comentario,
-      clienteId: cliente.id, nuevaTarjeta,
+      clienteId: cliente ? cliente.id : "", nuevaTarjeta,
       estado: "pendiente", creado: serverTimestamp()
     });
     try { await lote.commit(); }
@@ -302,7 +346,7 @@ $("formCita").addEventListener("submit", async (e) => {
       const tomada = await getDoc(doc(db, "ocupados", slotDe(fecha, hora))).then((d) => d.exists()).catch(() => false);
       if (tomada) {
         ocupados.set(slotDe(fecha, hora), 60); pintarDias(); pintarHoras(); resumen();
-        error(`Las ${horaCorta(hora)} se acaban de ocupar. Elige otra hora.`);
+        error(`Las ${horaCorta(hora)} se acaban de ocupar. Elige otra hora.`, $("opHoras"));
         btn.disabled = false; btn.textContent = "Apartar cita";
         return;
       }
@@ -345,10 +389,14 @@ function mostrarListo({ folio, servicio, fecha, hora, barbero, comentario, nombr
     ["Incluye", `<b>${escapar(NEGOCIO.beneficios.conCita.join(", "))}</b>`]
   ].filter(Boolean);
   $("ticket").innerHTML = filas.map(([a, b]) => `<div><span>${a}</span>${b}</div>`).join("");
-  $("btnTarjeta").href = "tarjeta.html?id=" + encodeURIComponent(cliente.id);
-  $("notaTarjeta").textContent = nuevaTarjeta
+  $("btnTarjeta").classList.toggle("hidden", !cliente);
+  if (cliente) $("btnTarjeta").href = "tarjeta.html?id=" + encodeURIComponent(cliente.id);
+  $("notaTarjeta").textContent = !cliente
+    ? "Apartaste solo con tu nombre, así que esta cita no junta sellos. Cuando quieras tu tarjeta, pídela en la barbería."
+    : nuevaTarjeta
     ? "Te creamos tu tarjeta de sellos. Al llegar a tu cita te ponemos tu sello."
     : "Al llegar a tu cita te ponemos tu sello en tu tarjeta.";
+  if (!cliente) $("leadListo").textContent = "Tu hora ya quedó apartada a tu nombre. Como no dejaste WhatsApp, avísanos tú con el botón de abajo para confirmarte.";
 
   $("formCita").classList.add("hidden");
   document.querySelector(".page-head").classList.add("hidden");
@@ -366,7 +414,9 @@ document.addEventListener("change", (e) => {
   if (e.target.name === "servicio") { pintarDias(); pintarHoras(); }   // otra duración → otras horas libres
   if (e.target.name === "dia") { pintarHoras(); setTimeout(() => $("opHoras").scrollIntoView({ behavior: "smooth", block: "nearest" }), 60); }
   if (["servicio", "dia", "hora"].includes(e.target.name)) resumen();
+  if (e.target.closest(".paso.falta")) quitarFalta();
 });
+pintarModo();
 resumen();
 if (!configurado) { $("sinConfig").classList.remove("hidden"); mostrarNuevos(); }
 else { cargarCliente(); cargarPromo(); escucharOcupados(); }

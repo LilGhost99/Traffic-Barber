@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,800;1,900&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="colores.css?v=11">
-<link rel="stylesheet" href="app.css?v=11">
+<link rel="stylesheet" href="app.css?v=12">
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <script type="module" src="marca.js"></script>
 </head>
@@ -382,7 +382,8 @@
     <div id="tab-promos" class="tab hidden" role="tabpanel">
     <div class="sub-tabs" role="group" aria-label="Más opciones">
       <button type="button" data-ir="numeros" aria-pressed="false">Números</button>
-      <button type="button" data-ir="promos" aria-pressed="true">Promos y página</button>
+      <button type="button" data-ir="servicios" aria-pressed="false">Precios</button>
+      <button type="button" data-ir="promos" aria-pressed="true">Promos</button>
     </div>
     <h1 class="display" style="font-size:44px">Promos <span class="script" style="display:inline;font-size:1em">y premios</span></h1>
     <p class="muted" style="font-size:14px;margin:8px 0 0">Las promos solo para un cliente se agregan desde su tarjeta, en <b>Sellar</b>.</p>
@@ -446,11 +447,40 @@
 
     </div>
 
+    <!-- ===== Precios y servicios ===== -->
+    <div id="tab-servicios" class="tab hidden" role="tabpanel">
+    <div class="sub-tabs" role="group" aria-label="Más opciones">
+      <button type="button" data-ir="numeros" aria-pressed="false">Números</button>
+      <button type="button" data-ir="servicios" aria-pressed="true">Precios</button>
+      <button type="button" data-ir="promos" aria-pressed="false">Promos</button>
+    </div>
+    <h1 class="display" style="font-size:44px">Precios <span class="script" style="display:inline;font-size:1em">y servicios</span></h1>
+    <p class="muted" style="font-size:14px;margin:8px 0 0;line-height:1.5">Cambia el precio ahí mismo. Toca el nombre para cambiar lo demás. Al guardar se actualiza la página, el agendar y la caja.</p>
+
+    <div id="svLista" class="sv-lista"></div>
+    <button class="btn btn-ghost btn-block" type="button" id="svNuevo" style="margin-top:10px">+ Agregar servicio</button>
+    <div class="sv-guardar hidden">
+      <button class="btn btn-primary btn-block" type="button" id="svGuardar" disabled>Guardar cambios</button>
+    </div>
+    <p id="svMsg" class="aviso ok hidden" role="status"></p>
+
+    <div class="box">
+      <h2>Al agendar en la página</h2>
+      <div class="sv-opc">
+        <label class="sw"><input type="checkbox" id="svSoloNombre" aria-label="Dejar apartar solo con el nombre"><span aria-hidden="true"></span></label>
+        <div><b>Dejar apartar solo con el nombre</b>
+          <p class="muted">El cliente elige: con tarjeta de sellos (nombre, WhatsApp y cumpleaños) o solo su nombre. Las citas de solo nombre <b>no tienen tarjeta ni sellos</b> y no les puedes mandar WhatsApp.</p></div>
+      </div>
+      <p id="svOpcMsg" class="aviso ok hidden" role="status"></p>
+    </div>
+    </div>
+
     <!-- ===== Números ===== -->
     <div id="tab-numeros" class="tab hidden" role="tabpanel">
     <div class="sub-tabs" role="group" aria-label="Más opciones">
       <button type="button" data-ir="numeros" aria-pressed="true">Números</button>
-      <button type="button" data-ir="promos" aria-pressed="false">Promos y página</button>
+      <button type="button" data-ir="servicios" aria-pressed="false">Precios</button>
+      <button type="button" data-ir="promos" aria-pressed="false">Promos</button>
     </div>
     <h1 class="display" style="font-size:44px">Tus <span class="script" style="display:inline;font-size:1em">números</span></h1>
     <p class="muted" style="font-size:14px;margin:8px 0 0" id="numMes"></p>
@@ -479,7 +509,7 @@
 </main>
 
 <script type="module">
-import { db, auth, configurado, MESES, esMesDeCumple, cumpleBonito, escapar, pintarSellos, premiosDe, diaDe, horasCitaDe, agendaLimpia, chocaHora, horaBonita, durDe } from "./firebase.js";
+import { db, auth, configurado, MESES, esMesDeCumple, cumpleBonito, escapar, pintarSellos, premiosDe, diaDe, horasCitaDe, agendaLimpia, chocaHora, horaBonita, durDe, aplicarServicios } from "./firebase.js";
 import { NEGOCIO } from "./firebase-config.js";
 const SLUG = NEGOCIO.nombre.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 import { signInWithEmailAndPassword, onAuthStateChanged, signOut, GoogleAuthProvider, signInWithPopup, signInWithRedirect, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -557,7 +587,7 @@ function pintarLista(el, docs, vacio) {
 let tabActual = "sellar";
 function irA(tab) {
   tabActual = tab;
-  const grupo = (tab === "promos" || tab === "numeros") ? "numeros" : (tab === "citas" || tab === "horario") ? "agenda" : tab;
+  const grupo = (tab === "promos" || tab === "numeros" || tab === "servicios") ? "numeros" : (tab === "citas" || tab === "horario") ? "agenda" : tab;
   document.querySelectorAll(".tab-btn").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === grupo)));
   document.querySelectorAll(".sub-tabs [data-ir]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.ir === tab)));
   document.querySelectorAll(".tab").forEach(t => t.classList.toggle("hidden", t.id !== "tab-" + tab));
@@ -845,15 +875,17 @@ function htmlCita(c) {
     c.comentario ? `<span>📝 ${escapar(c.comentario)}</span>` : ""
   ].join("");
   const abierta = c.estado === "pendiente" || c.estado === "confirmada";
+  const sinTel = !c.telefono;   // apartó solo con su nombre: sin tarjeta ni WhatsApp
   const wa = `https://wa.me/${waNum(c.telefono)}?text=` + encodeURIComponent(
     `Hola ${c.nombre}, ${c.estado === "confirmada" ? "te recordamos" : "te confirmamos"} tu cita en ${NEGOCIO.nombre}: ` +
     `${c.servicio}, el ${fechaTitulo(c.fecha).replace(/^(Hoy|Mañana) · /, "")} a las ${hora12(c.hora)}. ¡Te esperamos! (${folioDe(c.id)})`);
   let acciones = "";
-  if (c.estado === "pendiente") acciones +=
-    `<a class="btn btn-primary" href="${wa}" target="_blank" rel="noopener" data-acc="confirmar">✓ Confirmar y avisar</a>`;
+  if (c.estado === "pendiente") acciones += sinTel
+    ? `<button class="btn btn-primary" type="button" data-acc="confirmar">✓ Confirmar</button>`
+    : `<a class="btn btn-primary" href="${wa}" target="_blank" rel="noopener" data-acc="confirmar">✓ Confirmar y avisar</a>`;
   if (abierta) acciones +=
-    `<button class="btn ${c.estado === "confirmada" ? "btn-primary" : "btn-ghost"}" type="button" data-acc="llego">Llegó · sellar</button>` +
-    `<a class="btn btn-ghost" href="${wa}" target="_blank" rel="noopener">WhatsApp</a>`;
+    `<button class="btn ${c.estado === "confirmada" ? "btn-primary" : "btn-ghost"}" type="button" data-acc="llego">${sinTel ? "Llegó" : "Llegó · sellar"}</button>` +
+    (sinTel ? "" : `<a class="btn btn-ghost" href="${wa}" target="_blank" rel="noopener">WhatsApp</a>`);
   if (c.estado === "confirmada") acciones += `<button class="btn btn-ghost" type="button" data-acc="novino">No vino</button>`;
   if (abierta) acciones += `<button class="btn btn-peligro" type="button" data-acc="cancelar">Cancelar</button>`;
   if (c.estado === "atendida" && !c.cobrada) acciones +=
@@ -861,17 +893,17 @@ function htmlCita(c) {
     `<button class="btn btn-ghost" type="button" data-acc="cobrar-transferencia">📲 Transferencia</button>` +
     `<button class="btn btn-ghost" type="button" data-acc="cobrar-terminal">💳 Terminal</button>`;
   if (c.estado === "atendida" && c.cobrada) acciones += `<span class="cobrada">✓ Cobrada</span>`;
-  if (c.estado === "atendida") acciones += `<button class="btn btn-ghost" type="button" data-acc="tarjeta">Ver su tarjeta</button>`;
+  if (c.estado === "atendida" && c.clienteId) acciones += `<button class="btn btn-ghost" type="button" data-acc="tarjeta">Ver su tarjeta</button>`;
   if (c.estado === "novino" || c.estado === "cancelada") acciones += `<button class="btn btn-ghost" type="button" data-acc="reabrir">Reabrir</button>`;
   acciones += `<button class="btn-borrar" type="button" data-acc="borrar" aria-label="Borrar cita de ${escapar(c.nombre)}">🗑 Borrar</button>`;
   return `<article class="cita${nueva ? " nueva" : ""}" data-id="${escapar(c.id)}"${abierta ? "" : ' style="opacity:.72"'}>
     <div class="cita-top">
       <div><div class="cita-hora">${hora12(c.hora)}</div>
-        <div class="cita-nombre">${escapar(c.nombre)}<span>📱 ${escapar(c.telefono)} · ${folioDe(c.id)}</span></div></div>
+        <div class="cita-nombre">${escapar(c.nombre)}<span>${sinTel ? "Solo nombre · sin tarjeta" : "📱 " + escapar(c.telefono)} · ${folioDe(c.id)}</span></div></div>
       <span class="estado-c ${escapar(c.estado)}">${ESTADOS[c.estado] || escapar(c.estado)}</span>
     </div>
     <div class="cita-serv"><b>${escapar(c.servicio)}</b><span class="precio">${c.precioNormal > c.precio ? `<s class="tachado">${pesos(c.precioNormal)}</s> ` : ""}${pesos(c.precio)}</span></div>
-    <div class="cita-inc">${c.origen === "walkin" ? "Sin cita · sello en su tarjeta" : "Incluye: " + escapar(NEGOCIO.beneficios.conCita.join(" · ")) + " · sello en su tarjeta"}</div>
+    <div class="cita-inc">${c.origen === "walkin" ? "Sin cita · sello en su tarjeta" : "Incluye: " + escapar(NEGOCIO.beneficios.conCita.join(" · ")) + (sinTel ? " · sin sello (no tiene tarjeta)" : " · sello en su tarjeta")}</div>
     ${extras ? `<div class="cita-extra">${extras}</div>` : ""}
     ${c.nuevaTarjeta && abierta ? `<div class="cita-aviso">Se le creó tarjeta al agendar. Si ya tenía otra, se unen solas al darle <b>Llegó</b>.</div>` : ""}
     <div class="cita-acc">${acciones}</div>
@@ -957,6 +989,12 @@ async function unificarTarjetas(telefono, preferida) {
 }
 
 async function atenderCita(c, boton) {
+  if (!c.telefono) {   // apartó solo con su nombre: no hay tarjeta que sellar
+    boton.disabled = true;
+    try { await updateDoc(doc(db, "citas", c.id), { estado: "atendida", actualizado: serverTimestamp(), por: auth.currentUser?.email || "" }); }
+    catch (ex) { console.error(ex); alert("No se pudo guardar. Intenta de nuevo."); boton.disabled = false; }
+    return;
+  }
   boton.disabled = true; boton.textContent = "Sellando…";
   try {
     const { id, unidas } = await unificarTarjetas(c.telefono, c.clienteId);
@@ -1997,8 +2035,7 @@ function escucharPromosGenerales() {
 
 // Campos de descuento de la promo
 const DIAS_CORTOS = ["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
-$("pServicio").innerHTML = '<option value="">Todos los servicios</option>' +
-  NEGOCIO.servicios.map(sv => `<option value="${escapar(sv.id)}">${escapar(sv.nombre)} (${"$" + sv.conCita})</option>`).join("");
+pintarSelectPromo();
 $("pDias").innerHTML = [1,2,3,4,5,6,0].filter(d => NEGOCIO.horario.dias.includes(d)).map(d =>
   `<label class="dia-chk"><input type="checkbox" value="${d}"><span>${DIAS_CORTOS[d]}</span></label>`).join("");
 $("pTipo").addEventListener("change", () => {
@@ -2122,7 +2159,123 @@ function aplicarConfig(cfg) {
   if (actualDatos) pintarCliente(actualDatos);
 }
 
+
+// ---------- Precios y servicios (config/servicios) ----------
+// Cada cambio aquí se ve en la página, en agendar y en la caja.
+const DURS = [15, 20, 30, 40, 45, 50, 60, 75, 80, 90, 120];
+let svEdit = [], svSucio = false, svAbierto = "";
+const svDeNegocio = () => NEGOCIO.servicios.map(s => ({ id: s.id, nombre: s.nombre, precio: s.conCita, min: s.min || 40, desde: !!s.desde, agenda: !s.soloCaja }));
+function svMarcar(sucio) {
+  svSucio = sucio;
+  $("svGuardar").disabled = !sucio;
+  $("svGuardar").textContent = "Guardar cambios";
+  $("svGuardar").parentElement.classList.toggle("hidden", !sucio);
+  if (sucio) $("svMsg").classList.add("hidden");
+}
+const svSub = (s) => [`${s.min} min`, s.desde ? "precio “desde”" : "", s.agenda ? "" : "no se agenda en la página"].filter(Boolean).join(" · ");
+function pintarServiciosEd() {
+  $("svLista").innerHTML = svEdit.map((s, i) => {
+    const abierta = svAbierto === s.id;
+    const sub = svSub(s);
+    return `<div class="sv-fila${s.agenda ? "" : " oculto"}${abierta ? " abierta" : ""}" data-id="${escapar(s.id)}">
+      <div class="sv-top">
+        <button type="button" class="sv-nom" data-sv="abrir" aria-expanded="${abierta}"><b>${escapar(s.nombre) || "Sin nombre"}</b><span>${sub}</span></button>
+        <label class="sv-precio"><span aria-hidden="true">$</span><input type="number" inputmode="numeric" min="0" max="10000" step="1" data-campo="precio" value="${s.precio === "" ? "" : Number(s.precio)}" aria-label="Precio de ${escapar(s.nombre)}"></label>
+      </div>
+      ${abierta ? `<div class="sv-mas">
+        <label>Nombre<input data-campo="nombre" maxlength="40" value="${escapar(s.nombre)}" placeholder="ej. Corte y barba"></label>
+        <label>Cuánto dura<span class="hint">Para que no se encimen las citas</span>
+          <select data-campo="min">${[...new Set([...DURS, Number(s.min)])].sort((a, b) => a - b).map(m => `<option value="${m}"${m === Number(s.min) ? " selected" : ""}>${m} min</option>`).join("")}</select></label>
+        <div class="sv-opc">
+          <label class="sw"><input type="checkbox" data-campo="agenda"${s.agenda ? " checked" : ""} aria-label="Se puede agendar en la página"><span aria-hidden="true"></span></label>
+          <div><b>Se puede agendar en la página</b><p class="muted">Apagado: solo sale en la caja del panel.</p></div>
+        </div>
+        <label class="check"><input type="checkbox" data-campo="desde"${s.desde ? " checked" : ""}><span>El precio es “desde” (puede subir según el trabajo)</span></label>
+        <div class="sv-acc">
+          <button type="button" class="btn btn-ghost" data-sv="subir"${i === 0 ? " disabled" : ""}>↑ Subir</button>
+          <button type="button" class="btn btn-ghost" data-sv="bajar"${i === svEdit.length - 1 ? " disabled" : ""}>↓ Bajar</button>
+          <button type="button" class="btn-borrar" data-sv="borrar">🗑 Borrar</button>
+        </div>
+      </div>` : ""}
+    </div>`;
+  }).join("") || `<p class="muted" style="margin-top:14px">No hay servicios. Agrega uno.</p>`;
+}
+function pintarSelectPromo() {
+  const antes = $("pServicio").value;
+  $("pServicio").innerHTML = '<option value="">Todos los servicios</option>' +
+    NEGOCIO.servicios.map(sv => `<option value="${escapar(sv.id)}">${escapar(sv.nombre)} (${"$" + sv.conCita})</option>`).join("");
+  $("pServicio").value = antes;
+}
+$("svLista").addEventListener("input", (e) => {
+  const campo = e.target.dataset.campo, fila = e.target.closest(".sv-fila");
+  if (!campo || !fila) return;
+  const s = svEdit.find(x => x.id === fila.dataset.id); if (!s) return;
+  if (campo === "precio") s.precio = e.target.value === "" ? "" : Math.max(0, Math.min(10000, Math.round(Number(e.target.value))));
+  else if (campo === "nombre") { s.nombre = e.target.value; fila.querySelector(".sv-nom b").textContent = s.nombre.trim() || "Sin nombre"; }
+  else if (campo === "min") s.min = Number(e.target.value);
+  else s[campo] = e.target.checked;
+  if (campo === "agenda") fila.classList.toggle("oculto", !s.agenda);
+  fila.querySelector(".sv-nom span").textContent = svSub(s);
+  svMarcar(true);
+});
+$("svLista").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-sv]"); if (!b) return;
+  const id = b.closest(".sv-fila").dataset.id, i = svEdit.findIndex(x => x.id === id);
+  const acc = b.dataset.sv;
+  if (acc === "abrir") svAbierto = svAbierto === id ? "" : id;
+  if (acc === "subir" && i > 0) { [svEdit[i - 1], svEdit[i]] = [svEdit[i], svEdit[i - 1]]; svMarcar(true); }
+  if (acc === "bajar" && i < svEdit.length - 1) { [svEdit[i + 1], svEdit[i]] = [svEdit[i], svEdit[i + 1]]; svMarcar(true); }
+  if (acc === "borrar") {
+    if (!confirm(`¿Borrar "${svEdit[i].nombre || "este servicio"}"? Las citas que ya lo tienen no cambian.`)) return;
+    svEdit.splice(i, 1); svAbierto = ""; svMarcar(true);
+  }
+  pintarServiciosEd();
+});
+$("svNuevo").addEventListener("click", () => {
+  const id = "s" + Date.now().toString(36);
+  svEdit.push({ id, nombre: "", precio: "", min: 40, desde: false, agenda: true });
+  svAbierto = id; svMarcar(true); pintarServiciosEd();
+  const fila = $("svLista").lastElementChild;
+  fila.scrollIntoView({ behavior: "smooth", block: "center" });
+  fila.querySelector('[data-campo="nombre"]').focus({ preventScroll: true });
+});
+$("svGuardar").addEventListener("click", async () => {
+  const msg = $("svMsg");
+  const falla = (t, id) => { msg.className = "aviso error"; msg.textContent = t; if (id) { svAbierto = id; pintarServiciosEd(); } };
+  const sinNombre = svEdit.find(s => !String(s.nombre).trim());
+  if (sinNombre) return falla("Hay un servicio sin nombre. Ponle nombre o bórralo.", sinNombre.id);
+  const sinPrecio = svEdit.find(s => s.precio === "" || !(Number(s.precio) >= 0));
+  if (sinPrecio) return falla(`Falta el precio de "${sinPrecio.nombre}".`);
+  if (!svEdit.length) return falla("Deja al menos un servicio.");
+  if (!svEdit.some(s => s.agenda)) return falla("Al menos un servicio debe poderse agendar en la página.");
+  const lista = svEdit.map(s => ({ id: s.id, nombre: String(s.nombre).trim().slice(0, 40), precio: Number(s.precio), min: Number(s.min) || 40, desde: !!s.desde, agenda: !!s.agenda }));
+  const btn = $("svGuardar"); btn.disabled = true; btn.textContent = "Guardando…";
+  try {
+    await setDoc(doc(db, "config", "servicios"), { lista, actualizado: serverTimestamp() }, { merge: true });
+    svMarcar(false);
+    msg.className = "aviso ok"; msg.textContent = "Guardado. Ya se ve en la página, al agendar y en la caja.";
+  } catch (ex) { console.error(ex); svMarcar(true); falla("No se pudo guardar. Revisa tu internet e intenta de nuevo."); }
+});
+$("svSoloNombre").addEventListener("change", async (e) => {
+  const msg = $("svOpcMsg"), on = e.target.checked;
+  try {
+    await setDoc(doc(db, "config", "servicios"), { soloNombre: on, actualizado: serverTimestamp() }, { merge: true });
+    msg.className = "aviso ok"; msg.textContent = on ? "Listo: en la página ya pueden apartar solo con su nombre." : "Listo: para apartar se piden todos los datos.";
+  } catch (ex) { console.error(ex); e.target.checked = !on; msg.className = "aviso error"; msg.textContent = "No se pudo guardar. Intenta de nuevo."; }
+});
+function escucharServicios() {
+  svEdit = svDeNegocio(); pintarServiciosEd();
+  onSnapshot(doc(db, "config", "servicios"), (s) => {
+    const d = s.exists() ? s.data() : null;
+    $("svSoloNombre").checked = !!(d && d.soloNombre);
+    if (!aplicarServicios(NEGOCIO, d)) return;
+    pintarAgServicios(); pintarServiciosCaja(); pintarSelectPromo();
+    if (!svSucio) { svEdit = svDeNegocio(); pintarServiciosEd(); }
+  }, (ex) => console.error(ex));
+}
+
 function escucharConfig() {
+  escucharServicios();
   aplicarConfig({});
   onSnapshot(doc(db, "config", "negocio"), (s) => { if (s.exists()) aplicarConfig(s.data()); }, (ex) => console.error(ex));
 }

@@ -74,7 +74,9 @@ service cloud.firestore {
                     && request.resource.data.nombre.size() > 0
                     && request.resource.data.nombre.size() <= 40
                     && request.resource.data.telefono is string
-                    && request.resource.data.telefono.matches('^([2-9][0-9]{9}|1[0-9]{10})$')
+                    // WhatsApp, o vacío cuando aparta solo con su nombre (sin tarjeta)
+                    && (request.resource.data.telefono.matches('^([2-9][0-9]{9}|1[0-9]{10})$')
+                        || (request.resource.data.telefono == '' && request.resource.data.clienteId == '' && request.resource.data.nuevaTarjeta == false))
                     && request.resource.data.servicioId is string
                     && request.resource.data.servicioId.size() <= 30
                     && request.resource.data.servicio is string
