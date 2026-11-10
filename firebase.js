@@ -140,3 +140,19 @@ export function aplicarServicios(NEGOCIO, data) {
   NEGOCIO.servicios.splice(0, NEGOCIO.servicios.length, ...lista);
   return true;
 }
+
+// ---------- Dos (o más) citas a la misma hora ----------
+// Cada cita ocupa una "silla". Con 2 sillas caben 2 citas al mismo tiempo (uno para cada barbero).
+// ocupadas: [{ hora, min, silla, todas }] — `todas` = hora bloqueada desde el panel (apaga todas las sillas).
+// Devuelve la primera silla libre (1..sillas) o 0 si ya no cabe nadie.
+export function sillaLibre(hora, ocupadas, dur = 60, sillas = 1) {
+  if (chocaHora(hora, ocupadas.filter((o) => o.todas), dur)) return 0;
+  for (let k = 1; k <= sillas; k++) {
+    if (!chocaHora(hora, ocupadas.filter((o) => !o.todas && (Number(o.silla) || 1) === k), dur)) return k;
+  }
+  return 0;
+}
+// Id del documento en "ocupados": la silla 1 queda igual que siempre; las demás llevan _2, _3…
+export const slotId = (fecha, hora, silla = 1) => `${fecha}_${hora}` + (silla > 1 ? `_${silla}` : "");
+// Cuántas sillas hay: lo que el barbero puso en el panel (config/servicios.sillas) o lo de firebase-config.js
+export const sillasDe = (NEGOCIO, data) => Math.max(1, Math.min(4, Number(data && data.sillas) || Number(NEGOCIO.citas.sillas) || 1));

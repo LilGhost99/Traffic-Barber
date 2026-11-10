@@ -309,8 +309,9 @@ $("hoja").addEventListener("click", async e => {
     if (!confirm(`¿Cancelar la cita de ${c.nombre} (${hora12(c.hora)})? La hora queda libre.`)) return;
     try {
       await cambia("cancelada");
-      const otra = citas.some(x => x.id !== c.id && x.fecha === c.fecha && x.hora === c.hora && x.estado !== "atendida");
-      if (!otra) await deleteDoc(doc(db, "ocupados", `${c.fecha}_${c.hora}`)).catch(() => {});
+      const silla = (x) => Number(x.silla) || 1;
+      const otra = citas.some(x => x.id !== c.id && x.fecha === c.fecha && x.hora === c.hora && silla(x) === silla(c) && x.estado !== "atendida");
+      if (!otra) await deleteDoc(doc(db, "ocupados", `${c.fecha}_${c.hora}` + (silla(c) > 1 ? `_${silla(c)}` : ""))).catch(() => {});
       cerrar();
     } catch (ex) { console.error(ex); alert("No se pudo cancelar. Intenta de nuevo."); }
   }

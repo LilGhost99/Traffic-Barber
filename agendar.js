@@ -1,6 +1,6 @@
 // Agendar cita: elige servicio, día (calendario) y hora → se crea la tarjeta (si no tiene),
 // se aparta la hora en "ocupados" y se guarda la cita. Todo cae directo en el panel.
-import { db, configurado, MESES, escapar, diaDe, horasCitaDe, chocaHora, horaBonita, durDe, aplicarServicios } from "./firebase.js";
+import { db, configurado, MESES, escapar, diaDe, horasCitaDe, horaBonita, durDe, aplicarServicios, sillaLibre, slotId, sillasDe } from "./firebase.js";
 import { NEGOCIO } from "./firebase-config.js";
 import { collection, addDoc, doc, getDoc, getDocs, serverTimestamp, writeBatch, onSnapshot, query, where } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
@@ -70,13 +70,13 @@ function pintarBarberos() {
 }
 
 // ---------- Días (calendario) y horas ----------
-const slotDe = (fecha, hora) => `${fecha}_${hora}`;
 const horaCorta = horaBonita;
-// Horas ya apartadas de ese día (ids "2026-10-12_11:30")
-const tomadasDe = (fecha) => [...ocupados].filter(([id]) => id.startsWith(fecha + "_")).map(([id, min]) => ({ hora: id.slice(11), min }));
+let sillas = sillasDe(NEGOCIO, null);   // cuántas citas caben a la misma hora (el barbero lo cambia en el panel)
+// Horas ya apartadas de ese día
+const tomadasDe = (fecha) => [...ocupados.values()].filter((o) => o.fecha === fecha);
 const durActual = () => valor("servicio") ? durDe(NEGOCIO, valor("servicio")) : NEGOCIO.citas.cadaMinutos;
-const estaOcupada = (fecha, h) => chocaHora(h, tomadasDe(fecha), durActual());
-let ocupados = new Map();   // "2026-10-12_15:00" → minutos que dura
+const estaOcupada = (fecha, h) => !sillaLibre(h, tomadasDe(fecha), durActual(), sillas);
+let ocupados = new Map();   // id → { fecha, hora, min, silla, todas }
 
 let agenda = null;          // horario que pone el barbero desde el panel (config/agenda)
 function horasDe(fecha) {
@@ -152,7 +152,7 @@ function pintarHoras() {
 function escucharOcupados() {
   const q = query(collection(db, "ocupados"), where("fecha", ">=", fechaISO(hoy0())), where("fecha", "<=", fechaISO(limite())));
   onSnapshot(q, (snap) => {
-    ocupados = new Map(snap.docs.map((d) => [d.id, d.data().min || 60]));
+    ocupados = new Map(snap.docs.map((d) => { const o = d.data(); return [d.id, { fecha: o.fecha, hora: o.hora, min: o.min || 60, silla: o.silla || 1, todas: !!o.bloqueo }]; }));
     pintarDias(); pintarHoras(); resumen();
   }, (ex) => console.error(ex));
   onSnapshot(doc(db, "config", "agenda"), (snap) => {
@@ -165,7 +165,9 @@ function escucharOcupados() {
     soloNombre = !!(d && d.soloNombre);
     if (!soloNombre) modo = "tarjeta";
     pintarModo();
-    if (aplicarServicios(NEGOCIO, d)) { pintarServicios(); pintarDias(); pintarHoras(); resumen(); }
+    const antes = sillas; sillas = sillasDe(NEGOCIO, d);
+    if (aplicarServicios(NEGOCIO, d)) pintarServicios();
+    if (antes !== sillas || d) { pintarDias(); pintarHoras(); resumen(); }
   }, (ex) => console.error(ex));
 }
 
@@ -331,26 +333,33 @@ $("formCita").addEventListener("submit", async (e) => {
       if (!otraPersona) guardarId(ref.id);
     }
     // Se aparta la hora y se guarda la cita juntas: si alguien ya la ganó, no se guarda nada.
+    // Si justo le ganaron ese lugar, se intenta en el otro lugar libre de la misma hora (cuando hay 2 sillas).
     const ref = doc(collection(db, "citas"));
-    const lote = writeBatch(db);
-    lote.set(doc(db, "ocupados", slotDe(fecha, hora)), { fecha, hora, min: servicio.min || 60, creado: serverTimestamp() });
-    lote.set(ref, {
-      nombre, telefono,
-      servicioId: servicio.id, servicio: servicio.nombre, precio: cobro.precio, precioNormal: cobro.normal,
-      fecha, hora, min: servicio.min || 60, promo, barbero, comentario,
-      clienteId: cliente ? cliente.id : "", nuevaTarjeta,
-      estado: "pendiente", creado: serverTimestamp()
-    });
-    try { await lote.commit(); }
-    catch (ex) {
-      const tomada = await getDoc(doc(db, "ocupados", slotDe(fecha, hora))).then((d) => d.exists()).catch(() => false);
-      if (tomada) {
-        ocupados.set(slotDe(fecha, hora), 60); pintarDias(); pintarHoras(); resumen();
+    const min = servicio.min || 60;
+    for (;;) {
+      const silla = sillaLibre(hora, tomadasDe(fecha), min, sillas);
+      if (!silla) {
+        pintarDias(); pintarHoras(); resumen();
         error(`Las ${horaCorta(hora)} se acaban de ocupar. Elige otra hora.`, $("opHoras"));
         btn.disabled = false; btn.textContent = "Apartar cita";
         return;
       }
-      throw ex;
+      const id = slotId(fecha, hora, silla);
+      const lote = writeBatch(db);
+      lote.set(doc(db, "ocupados", id), { fecha, hora, min, creado: serverTimestamp(), ...(silla > 1 ? { silla } : {}) });
+      lote.set(ref, {
+        nombre, telefono,
+        servicioId: servicio.id, servicio: servicio.nombre, precio: cobro.precio, precioNormal: cobro.normal,
+        fecha, hora, min, promo, barbero, comentario,
+        clienteId: cliente ? cliente.id : "", nuevaTarjeta,
+        estado: "pendiente", creado: serverTimestamp(), ...(silla > 1 ? { silla } : {})
+      });
+      try { await lote.commit(); break; }
+      catch (ex) {
+        const tomada = await getDoc(doc(db, "ocupados", id)).then((d) => d.exists()).catch(() => false);
+        if (!tomada) throw ex;
+        ocupados.set(id, { fecha, hora, min: 60, silla, todas: false });   // ese lugar ya lo ganaron: se prueba el siguiente
+      }
     }
     mostrarListo({ folio: "TB-" + ref.id.slice(0, 5).toUpperCase(), servicio, fecha, hora, barbero, comentario, nombre, nuevaTarjeta, cobro });
   } catch (ex) {

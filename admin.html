@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,800;1,900&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="colores.css?v=11">
-<link rel="stylesheet" href="app.css?v=12">
+<link rel="stylesheet" href="app.css?v=13">
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <script type="module" src="marca.js"></script>
 </head>
@@ -466,7 +466,15 @@
 
     <div class="box">
       <h2>Al agendar en la página</h2>
-      <div class="sv-opc">
+      <div class="sv-opc" style="display:block">
+        <b>Citas a la misma hora</b>
+        <p class="muted">Con 2, cuando alguien aparta las 7 todavía queda otro lugar a las 7 (uno para cada barbero).</p>
+        <div class="seg" id="svSillas" role="group" aria-label="Citas a la misma hora" style="margin-top:10px">
+          <button type="button" data-sillas="1" aria-pressed="true">1 cita</button>
+          <button type="button" data-sillas="2" aria-pressed="false">2 citas</button>
+        </div>
+      </div>
+      <div class="sv-opc" style="margin-top:18px">
         <label class="sw"><input type="checkbox" id="svSoloNombre" aria-label="Dejar apartar solo con el nombre"><span aria-hidden="true"></span></label>
         <div><b>Dejar apartar solo con el nombre</b>
           <p class="muted">El cliente elige: con tarjeta de sellos (nombre, WhatsApp y cumpleaños) o solo su nombre. Las citas de solo nombre <b>no tienen tarjeta ni sellos</b> y no les puedes mandar WhatsApp.</p></div>
@@ -509,7 +517,7 @@
 </main>
 
 <script type="module">
-import { db, auth, configurado, MESES, esMesDeCumple, cumpleBonito, escapar, pintarSellos, premiosDe, diaDe, horasCitaDe, agendaLimpia, chocaHora, horaBonita, durDe, aplicarServicios } from "./firebase.js";
+import { db, auth, configurado, MESES, esMesDeCumple, cumpleBonito, escapar, pintarSellos, premiosDe, diaDe, horasCitaDe, agendaLimpia, chocaHora, horaBonita, durDe, aplicarServicios, sillaLibre, slotId, sillasDe } from "./firebase.js";
 import { NEGOCIO } from "./firebase-config.js";
 const SLUG = NEGOCIO.nombre.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 import { signInWithEmailAndPassword, onAuthStateChanged, signOut, GoogleAuthProvider, signInWithPopup, signInWithRedirect, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -871,6 +879,7 @@ function htmlCita(c) {
   const extras = [
     c.origen === "walkin" ? `<span class="oro">🚶 Walk-in</span>` : c.origen === "panel" ? `<span>📅 Agendada en el panel</span>` : "",
     c.barbero ? `<span>Con ${escapar(c.barbero)}</span>` : "",
+    SILLAS > 1 || sillaDe(c) > 1 ? `<span>Lugar ${sillaDe(c)}</span>` : "",
     c.promo ? `<span class="oro">Promo: ${escapar(c.promo)}</span>` : "",
     c.comentario ? `<span>📝 ${escapar(c.comentario)}</span>` : ""
   ].join("");
@@ -934,32 +943,34 @@ async function cambiarEstado(c, estado) {
   try {
     await updateDoc(doc(db, "citas", c.id), { estado, actualizado: serverTimestamp(), por: auth.currentUser?.email || "" });
     if (estado === "cancelada" || estado === "novino") await liberarHora(c);
-    if (estado === "confirmada" && (c.estado === "cancelada" || c.estado === "novino")) await apartarHora(c.fecha, c.hora, minDe(c));
+    if (estado === "confirmada" && (c.estado === "cancelada" || c.estado === "novino")) await apartarHora(c.fecha, c.hora, minDe(c), sillaDe(c));
   }
   catch (ex) { console.error(ex); alert("No se pudo guardar. Intenta de nuevo."); }
 }
 
 // ---------- Horas apartadas (lo que ve la página para no agendar encima) ----------
 const ACTIVAS = ["pendiente", "confirmada", "atendida"];
-const slotDe = (fecha, hora) => `${fecha}_${hora}`;
+const slotDe = (fecha, hora, silla = 1) => slotId(fecha, hora, silla);
+let SILLAS = sillasDe(NEGOCIO, null);   // cuántas citas caben a la misma hora (Más → Precios)
+const sillaDe = (c) => Number(c.silla) || 1;
 const PASO = NEGOCIO.citas.cadaMinutos;
 const minDe = (c) => c.min || durDe(NEGOCIO, c.servicioId);   // citas viejas no traen "min"
-function apartarHora(fecha, hora, min = 60) {
-  return setDoc(doc(db, "ocupados", slotDe(fecha, hora)), { fecha, hora, min, creado: serverTimestamp() });
+function apartarHora(fecha, hora, min = 60, silla = 1) {
+  return setDoc(doc(db, "ocupados", slotDe(fecha, hora, silla)), { fecha, hora, min, creado: serverTimestamp(), ...(silla > 1 ? { silla } : {}) });
 }
-// Lo que ya está ocupado ese día: [{hora, min}] de citas activas + horas bloqueadas
-const tomadasAdm = (f) => citas.filter(c => c.fecha === f && ACTIVAS.includes(c.estado)).map(c => ({ hora: c.hora, min: minDe(c) }))
-  .concat(ocupadosAdm.filter(o => o.fecha === f).map(o => ({ hora: o.hora, min: o.min || 60 })));
+// Lo que ya está ocupado ese día: [{hora, min, silla, todas}] de citas activas + horas bloqueadas (todas = apaga todas las sillas)
+const tomadasAdm = (f) => citas.filter(c => c.fecha === f && ACTIVAS.includes(c.estado)).map(c => ({ hora: c.hora, min: minDe(c), silla: sillaDe(c) }))
+  .concat(ocupadosAdm.filter(o => o.fecha === f).map(o => ({ hora: o.hora, min: o.min || 60, silla: o.silla || 1, todas: !!o.bloqueo })));
 async function liberarHora(c) {
-  const otra = citas.some(x => x.id !== c.id && x.fecha === c.fecha && x.hora === c.hora && ACTIVAS.includes(x.estado));
-  if (!otra) await deleteDoc(doc(db, "ocupados", slotDe(c.fecha, c.hora))).catch(ex => console.error(ex));
+  const otra = citas.some(x => x.id !== c.id && x.fecha === c.fecha && x.hora === c.hora && sillaDe(x) === sillaDe(c) && ACTIVAS.includes(x.estado));
+  if (!otra) await deleteDoc(doc(db, "ocupados", slotDe(c.fecha, c.hora, sillaDe(c)))).catch(ex => console.error(ex));
 }
 // Citas que ya existían antes de este cambio: se apartan una sola vez
 const yaApartadas = new Set();
 function sincronizarOcupados() {
   const hoy = fechaISO(new Date());
   citas.filter(c => c.fecha >= hoy && (c.estado === "pendiente" || c.estado === "confirmada") && !yaApartadas.has(c.id) && c.origen !== "walkin")
-    .forEach(c => { yaApartadas.add(c.id); apartarHora(c.fecha, c.hora, minDe(c)).catch(ex => console.error(ex)); });
+    .forEach(c => { yaApartadas.add(c.id); apartarHora(c.fecha, c.hora, minDe(c), sillaDe(c)).catch(ex => console.error(ex)); });
 }
 
 async function borrarCita(c) {
@@ -1046,7 +1057,7 @@ function pintarAgHoras() {
   $("agHoras").innerHTML = horasDelDia(f).map(h => {
     const [hh, mm] = h.split(":").map(Number);
     const pasada = esHoy && hh * 60 + mm < minAhora - 30;
-    const ocupada = chocaHora(h, ocup, durAg());
+    const ocupada = !sillaLibre(h, ocup, durAg(), SILLAS);
     if (agHora === h && (ocupada || pasada)) agHora = "";
     return `<button type="button" data-hora="${h}" aria-pressed="${agHora === h}"${ocupada || pasada ? " disabled" : ""}>${horaCortaA(h)}${ocupada ? "<small>Ocupada</small>" : ""}</button>`;
   }).join("");
@@ -1137,7 +1148,8 @@ $("formAgenda").addEventListener("submit", async (e) => {
   if (!sv) return falla("Elige el servicio.");
   if (!ahora && !fecha) return falla("Elige el día.");
   if (!ahora && !hora) return falla("Elige la hora.");
-  if (!ahora && chocaHora(hora, tomadasAdm(fecha), sv.min || 60)) return falla("Esa hora ya está ocupada. Elige otra.");
+  const silla = ahora ? 1 : sillaLibre(hora, tomadasAdm(fecha), sv.min || 60, SILLAS);
+  if (!ahora && !silla) return falla("Esa hora ya está ocupada. Elige otra.");
   const btn = $("agGuardar"); btn.disabled = true;
   try {
     let clienteId = agClienteId, nuevaTarjeta = false;
@@ -1155,11 +1167,11 @@ $("formAgenda").addEventListener("submit", async (e) => {
       precio: ahora ? sv.sinCita : sv.conCita, precioNormal: ahora ? sv.sinCita : sv.conCita, min: sv.min || 60,
       fecha, hora, promo: "", barbero: $("agBarbero").value || "", comentario: $("agNota").value.trim().slice(0, 120),
       clienteId, nuevaTarjeta, estado: "confirmada", origen: ahora ? "walkin" : "panel",
-      creado: serverTimestamp(), por: auth.currentUser?.email || ""
+      creado: serverTimestamp(), por: auth.currentUser?.email || "", ...(silla > 1 ? { silla } : {})
     };
     const lote = writeBatch(db);
     lote.set(ref, datos);
-    if (!ahora) { lote.set(doc(db, "ocupados", slotDe(fecha, hora)), { fecha, hora, min: sv.min || 60, creado: serverTimestamp() }); yaApartadas.add(ref.id); }
+    if (!ahora) { lote.set(doc(db, "ocupados", slotDe(fecha, hora, silla)), { fecha, hora, min: sv.min || 60, creado: serverTimestamp(), ...(silla > 1 ? { silla } : {}) }); yaApartadas.add(ref.id); }
     await lote.commit();
     cerrarAgenda();
     if (ahora) {
@@ -1283,7 +1295,8 @@ function pintarDiaAdmin() {
   const base = info.abierto ? horasCitaDe(info, PASO, PASO) : [];
   const aM = (t) => { const [a, b] = t.split(":").map(Number); return a * 60 + b; };
   const espacioDe = (hora) => base.find(h => aM(h) <= aM(hora) && aM(hora) < aM(h) + PASO) || hora;
-  const tomadas = activas.map(c => ({ hora: c.hora, min: minDe(c) }));
+  const tomadas = activas.map(c => ({ hora: c.hora, min: minDe(c), silla: sillaDe(c) }));
+  const todasTomadas = tomadasAdm(f);
   const horas = new Set(base);
   activas.forEach(c => horas.add(espacioDe(c.hora)));
   const ahora = new Date(), minAhora = ahora.getHours() * 60 + ahora.getMinutes();
@@ -1297,11 +1310,19 @@ function pintarDiaAdmin() {
       if (enHora.length) {
         clase = "ocup";
         cuerpo = enHora.map(c => `<span class="s-cita"><b>${escapar(c.nombre.split(" ")[0])}</b> · ${escapar(c.servicio)} · ${minDe(c)} min${c.hora !== h ? ` · ${hora12(c.hora)}` : ""} <i class="estado-c ${escapar(c.estado)}">${ESTADOS[c.estado] || ""}</i></span>`).join("");
+        // Con 2 sillas: si todavía cabe otra cita a esta hora, se puede agendar al lado
+        if (SILLAS > 1 && !ya && info.abierto && sillaLibre(h, todasTomadas, PASO, SILLAS)) {
+          cuerpo += `<span class="muted s-lugar">Queda 1 lugar</span>`;
+          acc = `<button type="button" class="btn btn-ghost btn-sm" data-agendar-hora="${h}">+ Otra</button>`;
+        }
       } else if (bloq) {
         clase = "bloq"; cuerpo = `<span>🔒 Bloqueada</span>`;
         if (!pasado) acc = `<button type="button" class="btn btn-ghost btn-sm" data-desbloquear="${escapar(bloq.id)}">Quitar</button>`;
-      } else if (sigue) {
+      } else if (sigue && !(SILLAS > 1 && sillaLibre(h, todasTomadas, PASO, SILLAS))) {
         clase = "ocup sigue"; cuerpo = `<span class="muted">↳ sigue la cita de arriba</span>`;
+      } else if (sigue) {
+        clase = "ocup sigue"; cuerpo = `<span class="muted">↳ sigue la cita de arriba · queda 1 lugar</span>`;
+        if (!ya && info.abierto) acc = `<button type="button" class="btn btn-ghost btn-sm" data-agendar-hora="${h}">+ Otra</button>`;
       } else {
         clase = "libre"; cuerpo = `<span class="muted">${ya ? "—" : "Libre"}</span>`;
         if (!ya && info.abierto) acc = `<button type="button" class="btn btn-primary btn-sm" data-agendar-hora="${h}">Agendar</button><button type="button" class="btn btn-ghost btn-sm" data-bloquear="${h}" aria-label="Bloquear ${hora12(h)}">🔒</button>`;
@@ -2263,11 +2284,22 @@ $("svSoloNombre").addEventListener("change", async (e) => {
     msg.className = "aviso ok"; msg.textContent = on ? "Listo: en la página ya pueden apartar solo con su nombre." : "Listo: para apartar se piden todos los datos.";
   } catch (ex) { console.error(ex); e.target.checked = !on; msg.className = "aviso error"; msg.textContent = "No se pudo guardar. Intenta de nuevo."; }
 });
+$("svSillas").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-sillas]"); if (!b) return;
+  const n = Number(b.dataset.sillas), msg = $("svOpcMsg");
+  try {
+    await setDoc(doc(db, "config", "servicios"), { sillas: n, actualizado: serverTimestamp() }, { merge: true });
+    msg.className = "aviso ok"; msg.textContent = n > 1 ? `Listo: ya caben ${n} citas a la misma hora.` : "Listo: una sola cita por hora.";
+  } catch (ex) { console.error(ex); msg.className = "aviso error"; msg.textContent = "No se pudo guardar. Intenta de nuevo."; }
+});
 function escucharServicios() {
   svEdit = svDeNegocio(); pintarServiciosEd();
   onSnapshot(doc(db, "config", "servicios"), (s) => {
     const d = s.exists() ? s.data() : null;
     $("svSoloNombre").checked = !!(d && d.soloNombre);
+    const antes = SILLAS; SILLAS = sillasDe(NEGOCIO, d);
+    $("svSillas").querySelectorAll("[data-sillas]").forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.sillas) === SILLAS)));
+    if (antes !== SILLAS) { pintarCitas(); if (tabActual === "agenda") pintarCalAdmin(); if (!$("formAgenda").classList.contains("hidden")) pintarAgHoras(); }
     if (!aplicarServicios(NEGOCIO, d)) return;
     pintarAgServicios(); pintarServiciosCaja(); pintarSelectPromo();
     if (!svSucio) { svEdit = svDeNegocio(); pintarServiciosEd(); }

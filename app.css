@@ -410,3 +410,4 @@ p .link-btn{margin:0;min-height:0;font-size:inherit}
 .sv-acc .btn{min-height:44px;padding:0 14px;font-size:15px}
 .sv-guardar{position:sticky;bottom:calc(84px + env(safe-area-inset-bottom));z-index:5;margin-top:12px;padding:8px 0;background:linear-gradient(transparent,var(--bg) 35%)}
 .sv-guardar .btn:disabled{opacity:.45}
+.s-lugar{display:block;font-size:13px;margin-top:2px}
