@@ -95,6 +95,22 @@ button{font:inherit;color:inherit}
 .b.sec{background:transparent;color:var(--text);border:2px solid #3E3E3E}
 .b.txt{background:none;color:#E5867A;min-height:44px;font-size:15px}
 
+/* Agendar desde la cuadrícula */
+.toca{margin:6px 0 0;font-size:14px;color:var(--muted)}
+.hr{cursor:pointer}
+.capa{pointer-events:none}
+.capa .cita{pointer-events:auto}
+.nv label{display:block;font-weight:600;font-size:15px;margin-top:12px}
+.nv label small{font-weight:400;color:var(--muted)}
+.nv input,.nv select{display:block;width:100%;margin-top:6px;font:inherit;font-size:17px;color:var(--text);background:#0A0A0A;border:1px solid #333;border-radius:12px;padding:12px 14px;min-height:50px}
+.nv .dos{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.nv-serv{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;max-height:232px;overflow-y:auto}
+.nv-serv button{display:flex;flex-direction:column;gap:2px;text-align:left;min-height:54px;padding:8px 12px;border-radius:12px;border:1px solid #333;background:#0A0A0A;cursor:pointer}
+.nv-serv button b{font-size:15px;line-height:1.15}
+.nv-serv button span{font:800 17px 'Barlow Condensed',sans-serif;color:var(--gold)}
+.nv-serv button[aria-pressed="true"]{border-color:var(--gold);background:rgb(var(--gold-rgb) / .14);box-shadow:inset 0 0 0 1px var(--gold)}
+.hoja{max-height:92vh;overflow-y:auto}
+
 /* Login */
 .login{margin-top:40px}
 .login img{width:220px;max-width:70%;display:block;margin:0 auto 24px}
@@ -135,6 +151,7 @@ button{font:inherit;color:inherit}
       <div class="dias" id="dias"></div>
     </div>
     <div class="resumen" id="resumen"></div>
+    <p class="toca" id="toca">Toca una hora libre para agendar.</p>
     <button class="alerta hidden" type="button" id="alerta"></button>
     <div id="vacio" class="vacio hidden"></div>
     <div class="grid" id="grid"></div>
@@ -145,10 +162,10 @@ button{font:inherit;color:inherit}
 <div class="velo hidden" id="velo"><div class="hoja" id="hoja" role="dialog" aria-modal="true"></div></div>
 
 <script type="module">
-import { db, auth, configurado, escapar, diaDe, durDe } from "./firebase.js";
+import { db, auth, configurado, escapar, diaDe, durDe, aplicarServicios, sillaLibre, slotId, sillasDe } from "./firebase.js";
 import { NEGOCIO } from "./firebase-config.js";
 import { signInWithEmailAndPassword, onAuthStateChanged, signOut, GoogleAuthProvider, signInWithPopup, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { collection, doc, getDoc, query, where, onSnapshot, updateDoc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { collection, doc, getDoc, getDocs, addDoc, writeBatch, limit, query, where, onSnapshot, updateDoc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const $ = id => document.getElementById(id);
 const DIAS = ["Domingo","Lunes","Martes","Miércoles","Jueves","Viernes","Sábado"];
@@ -164,6 +181,9 @@ const folioDe = id => "TB-" + id.slice(0, 5).toUpperCase();
 const VISIBLES = ["pendiente", "confirmada", "atendida"];
 
 let citas = [], agenda = null, dia = fechaISO(new Date()), abierta = null;
+let ocupados = [], SILLAS = sillasDe(NEGOCIO, null), gridIni = 0, gridPX = 1, nvServ = "";
+const PASO = NEGOCIO.citas.cadaMinutos || 30;
+const aHH = m => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
 // ---------- Entrar ----------
 function aviso(txt, ok = false) { const a = $("eLogin"); a.className = "aviso" + (ok ? " ok" : ""); a.textContent = txt; }
@@ -195,7 +215,13 @@ function escuchar() {
     if (abierta) { const c = citas.find(x => x.id === abierta); c ? abrir(c) : cerrar(); }
   }, ex => { console.error(ex); $("resumen").textContent = "No se pudieron cargar las citas."; });
   onSnapshot(doc(db, "config", "agenda"), s => { agenda = s.exists() ? s.data() : null; pintar(); }, () => {});
+  // Para agendar desde aquí: horas bloqueadas, servicios/precios del panel y cuántas citas caben por hora
+  onSnapshot(query(collection(db, "ocupados"), where("fecha", ">=", fechaISO(new Date()))), s => { ocupados = s.docs.map(d => d.data()); }, () => {});
+  onSnapshot(doc(db, "config", "servicios"), s => { const d = s.exists() ? s.data() : null; SILLAS = sillasDe(NEGOCIO, d); aplicarServicios(NEGOCIO, d); }, () => {});
 }
+// Lo ocupado de un día: citas activas + horas bloqueadas (todas = apaga todos los lugares)
+const tomadas = f => citas.filter(c => c.fecha === f).map(c => ({ hora: c.hora, min: minDe(c), silla: Number(c.silla) || 1 }))
+  .concat(ocupados.filter(o => o.fecha === f).map(o => ({ hora: o.hora, min: o.min || 60, silla: o.silla || 1, todas: !!o.bloqueo })));
 const delDia = f => citas.filter(c => c.fecha === f).sort((a, b) => a.hora.localeCompare(b.hora));
 
 // ---------- Pintar ----------
@@ -232,6 +258,7 @@ function pintar() {
   // Día vacío
   $("vacio").classList.toggle("hidden", !!lista.length);
   if (!lista.length) $("vacio").innerHTML = info.abierto ? "<b>Sin citas</b>Día libre por ahora" : "<b>Cerrado</b>Este día no se abre";
+  $("toca").classList.toggle("hidden", !info.abierto && !lista.length);
   if (!lista.length && !info.abierto) { $("grid").innerHTML = ""; return; }
 
   // Rango de horas: del horario del día, estirado si hay citas fuera
@@ -240,6 +267,7 @@ function pintar() {
   ini = Math.floor(ini / 60) * 60; fin = Math.ceil(fin / 60) * 60;
   const PX = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--hora")) / 60;
 
+  gridIni = ini; gridPX = PX;
   let html = "";
   for (let m = ini; m < fin; m += 60) html += `<div class="hr"><span>${horaCorta(m)}</span></div>`;
 
@@ -316,8 +344,81 @@ $("hoja").addEventListener("click", async e => {
     } catch (ex) { console.error(ex); alert("No se pudo cancelar. Intenta de nuevo."); }
   }
 });
+// ---------- Agendar tocando una hora libre ----------
+function abrirNueva(hora) {
+  abierta = null; nvServ = "";
+  const d = deISO(dia), info = diaDe(agenda, NEGOCIO, dia);
+  // Horas para elegir: las del horario del día + la que tocó
+  const horas = new Set([hora]);
+  if (info.abierto) for (let m = aMin(info.abre); m <= aMin(info.cierra); m += PASO) horas.add(aHH(m));
+  $("hoja").innerHTML = `<div class="asa"></div>
+    <div class="h">Nueva cita · ${DIAS[d.getDay()]} ${d.getDate()} ${MES[d.getMonth()]}</div>
+    <form class="nv" id="fNueva" novalidate>
+      <div class="dos">
+        <label>Hora<select id="nvHora">${[...horas].sort().map(h => `<option value="${h}"${h === hora ? " selected" : ""}>${hora12(h)}</option>`).join("")}</select></label>
+        <label>Nombre<input id="nvNombre" maxlength="40" autocomplete="off" placeholder="Del cliente"></label>
+      </div>
+      <label>WhatsApp <small>(opcional · con número se le sella su tarjeta)</small><input id="nvTel" type="tel" inputmode="numeric" maxlength="11" autocomplete="off" placeholder="10 dígitos"></label>
+      <label style="margin-bottom:0">Servicio</label>
+      <div class="nv-serv" id="nvServ">${NEGOCIO.servicios.map(s => `<button type="button" data-serv="${escapar(s.id)}" aria-pressed="false"><b>${escapar(s.nombre)}</b><span>$${s.conCita} · ${s.min || 60} min</span></button>`).join("")}</div>
+      <div id="nvErr" class="aviso hidden" role="alert"></div>
+      <div class="acc">
+        <button class="b prim" type="submit" id="nvGuardar">Agendar</button>
+        <button class="b sec" type="button" data-acc="cerrar">Cerrar</button>
+      </div>
+    </form>`;
+  $("velo").classList.remove("hidden");
+}
+async function guardarNueva() {
+  const falla = t => { const e = $("nvErr"); e.textContent = t; e.classList.remove("hidden"); e.scrollIntoView({ block: "nearest" }); };
+  const nombre = $("nvNombre").value.trim(), telefono = $("nvTel").value.replace(/\D/g, ""), hora = $("nvHora").value;
+  const sv = NEGOCIO.servicios.find(s => s.id === nvServ);
+  if (!nombre) { falla("Escribe el nombre del cliente."); $("nvNombre").focus(); return; }
+  if (telefono && !/^([2-9]\d{9}|1\d{10})$/.test(telefono)) return falla("El WhatsApp debe tener 10 dígitos (USA: 1 + 10). Si no lo tienes, déjalo vacío.");
+  if (!sv) return falla("Elige el servicio.");
+  const min = sv.min || 60, silla = sillaLibre(hora, tomadas(dia), min, SILLAS);
+  if (!silla) return falla(`A las ${hora12(hora)} ya no cabe (${min} min). Elige otra hora.`);
+  const btn = $("nvGuardar"); btn.disabled = true; btn.textContent = "Agendando…";
+  try {
+    // Con WhatsApp: se liga a su tarjeta (o se le crea una). Sin WhatsApp: solo el nombre, sin tarjeta.
+    let clienteId = "", nuevaTarjeta = false;
+    if (telefono) {
+      const ya = await getDocs(query(collection(db, "clientes"), where("telefono", "==", telefono), limit(1)));
+      if (!ya.empty) clienteId = ya.docs[0].id;
+      else {
+        const ref = await addDoc(collection(db, "clientes"), { nombre, telefono, cumple: "", sellos: 0, facialCanjeado: false, tarjetas: 0, creado: serverTimestamp() });
+        clienteId = ref.id; nuevaTarjeta = true;
+      }
+    }
+    const ref = doc(collection(db, "citas")), extra = silla > 1 ? { silla } : {};
+    const lote = writeBatch(db);
+    lote.set(ref, {
+      nombre, telefono, servicioId: sv.id, servicio: sv.nombre, precio: sv.conCita, precioNormal: sv.conCita, min,
+      fecha: dia, hora, promo: "", barbero: "", comentario: "", clienteId, nuevaTarjeta,
+      estado: "confirmada", origen: "panel", creado: serverTimestamp(), por: auth.currentUser?.email || "", ...extra
+    });
+    lote.set(doc(db, "ocupados", slotId(dia, hora, silla)), { fecha: dia, hora, min, creado: serverTimestamp(), ...extra });
+    await lote.commit();
+    cerrar();
+  } catch (ex) { console.error(ex); falla("No se pudo agendar. Revisa tu internet e intenta de nuevo."); btn.disabled = false; btn.textContent = "Agendar"; }
+}
+$("hoja").addEventListener("submit", e => { e.preventDefault(); if (e.target.id === "fNueva") guardarNueva(); });
+$("hoja").addEventListener("click", e => {
+  const s = e.target.closest("[data-serv]");
+  if (s) { nvServ = s.dataset.serv; $("nvServ").querySelectorAll("[data-serv]").forEach(b => b.setAttribute("aria-pressed", String(b === s))); $("nvErr").classList.add("hidden"); return; }
+  if (!abierta && e.target.closest('[data-acc="cerrar"]')) cerrar();
+});
+$("hoja").addEventListener("input", e => { if (e.target.id === "nvTel") e.target.value = e.target.value.replace(/\D/g, "").slice(0, 11); });
+
 $("velo").addEventListener("click", e => { if (e.target === $("velo")) cerrar(); });
-$("grid").addEventListener("click", e => { const b = e.target.closest(".cita"); if (b) abrir(citas.find(c => c.id === b.dataset.id)); });
+$("grid").addEventListener("click", e => {
+  const b = e.target.closest(".cita");
+  if (b) return abrir(citas.find(c => c.id === b.dataset.id));
+  // Tocó un espacio libre: se abre "Nueva cita" en esa media hora
+  const y = e.clientY - $("grid").getBoundingClientRect().top;
+  if (y < 0) return;
+  abrirNueva(aHH(gridIni + Math.floor(y / gridPX / PASO) * PASO));
+});
 $("dias").addEventListener("click", e => { const b = e.target.closest(".dia"); if (b) { dia = b.dataset.f; pintar(); } });
 const mover = n => { const d = deISO(dia); d.setDate(d.getDate() + n); dia = fechaISO(d); pintar(); };
 $("bAntes").addEventListener("click", () => mover(-1));
