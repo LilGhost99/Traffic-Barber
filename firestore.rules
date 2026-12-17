@@ -103,8 +103,28 @@ service cloud.firestore {
                     && request.resource.data.nuevaTarjeta is bool
                     && request.resource.data.estado == 'pendiente'
                     && request.resource.data.creado == request.time
-                    && existsAfter(/databases/$(database)/documents/ocupados/$(request.resource.data.fecha + '_' + request.resource.data.hora));
+                    // La hora apartada debe existir: lugar 1 = "fecha_hora", lugar 2 = "fecha_hora_2"
+                    && ((!('silla' in request.resource.data)
+                         && existsAfter(/databases/$(database)/documents/ocupados/$(request.resource.data.fecha + '_' + request.resource.data.hora)))
+                        || (('silla' in request.resource.data)
+                         && existsAfter(/databases/$(database)/documents/ocupados/$(request.resource.data.fecha + '_' + request.resource.data.hora + '_' + string(request.resource.data.silla)))));
       allow read, update, delete: if esAdmin();
+    }
+
+    // Índice WhatsApp → tarjeta, para que la página no cree tarjetas repetidas sin poder ver los clientes.
+    //   tels/{numero}         = {}     → ese WhatsApp ya tiene tarjeta
+    //   tels/{numero}_{MM-DD} = { id } → la tarjeta con ese WhatsApp y ese cumpleaños
+    match /tels/{k} {
+      allow get: if true;
+      allow list: if esAdmin();
+      allow create: if esAdmin()
+                    || (k.matches('^([2-9][0-9]{9}|1[0-9]{10})$') && request.resource.data.keys().size() == 0)
+                    || (k.matches('^([2-9][0-9]{9}|1[0-9]{10})_[0-1][0-9]-[0-3][0-9]$')
+                        && request.resource.data.keys().hasOnly(['id'])
+                        && request.resource.data.id is string
+                        && getAfter(/databases/$(database)/documents/clientes/$(request.resource.data.id)).data.telefono
+                           + '_' + getAfter(/databases/$(database)/documents/clientes/$(request.resource.data.id)).data.cumple == k);
+      allow update, delete: if esAdmin();
     }
 
     // Promociones para todos: cualquiera las ve, solo el admin las cambia.

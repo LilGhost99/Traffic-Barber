@@ -143,7 +143,7 @@
 <footer class="pie"><span data-t="{nombre} · {zona}, {ciudad}">Traffic Barber · Real de Toledo, Pachuca</span> · <a href="privacidad.html">Aviso de privacidad</a> · Hecho por <a href="https://lilghost99.github.io/Studio/" target="_blank" rel="noopener">LilGhost Studio</a></footer>
 
 <script type="module">
-import { db, configurado, MESES, esMesDeCumple, cumpleBonito, escapar, pintarSellos, premiosDe } from "./firebase.js";
+import { db, configurado, MESES, esMesDeCumple, cumpleBonito, escapar, pintarSellos, premiosDe, buscarTarjeta, crearTarjeta } from "./firebase.js";
 import { NEGOCIO } from "./firebase-config.js";
 import { collection, addDoc, doc, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
@@ -193,14 +193,23 @@ function prepararRegistro() {
     btn.disabled = true; btn.textContent = "Creando tu tarjeta…";
     try {
       const cumple = String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0");
-      const ref = await addDoc(collection(db, "clientes"), {
-        nombre, telefono, cumple,
-        sellos: 0, facialCanjeado: false, tarjetas: 0,
-        creado: serverTimestamp()
-      });
-      guardarId(ref.id);
+      // ¿Ya tiene tarjeta con ese WhatsApp? Así no se le crea otra
+      let enc = await buscarTarjeta(telefono, cumple), id = "";
+      if (!enc.cliente && !enc.yaTiene) {
+        try { id = await crearTarjeta({ nombre, telefono, cumple, sellos: 0, facialCanjeado: false, tarjetas: 0, creado: serverTimestamp() }); }
+        catch (ex) { if (ex.code !== "permission-denied") throw ex; enc = await buscarTarjeta(telefono, cumple); }
+      }
+      if (enc.cliente) id = enc.cliente.id;
+      if (!id) {
+        err.textContent = "Ese WhatsApp ya tiene tarjeta. Revisa que tu cumpleaños sea el mismo que diste la primera vez, o pídela en la barbería y te la mandamos.";
+        err.classList.remove("hidden");
+        btn.disabled = false; btn.textContent = "Crear mi tarjeta";
+        return;
+      }
+      guardarId(id);
+      if (enc.cliente) { $("avisoNueva").textContent = "Ya tenías tarjeta con este WhatsApp. Aquí está, con tus sellos."; }
       $("avisoNueva").classList.remove("hidden");
-      abrirTarjeta(ref.id);
+      abrirTarjeta(id);
     } catch (ex) {
       console.error(ex);
       err.textContent = "No pudimos crear tu tarjeta. Revisa tu conexión e intenta de nuevo.";

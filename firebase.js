@@ -1,6 +1,6 @@
 // Conexión a Firebase (no necesitas editar este archivo)
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, doc, getDoc, getDocs, setDoc, writeBatch, collection } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { firebaseConfig } from "./firebase-config.js";
 
@@ -156,3 +156,79 @@ export function sillaLibre(hora, ocupadas, dur = 60, sillas = 1) {
 export const slotId = (fecha, hora, silla = 1) => `${fecha}_${hora}` + (silla > 1 ? `_${silla}` : "");
 // Cuántas sillas hay: lo que el barbero puso en el panel (config/servicios.sillas) o lo de firebase-config.js
 export const sillasDe = (NEGOCIO, data) => Math.max(1, Math.min(4, Number(data && data.sillas) || Number(NEGOCIO.citas.sillas) || 1));
+
+
+// ---------- Índice WhatsApp → tarjeta (para no crear tarjetas repetidas) ----------
+// La página no puede buscar clientes por número (privacidad), así que se guarda un índice:
+//   tels/{numero}          = {}      → "este WhatsApp ya tiene tarjeta"
+//   tels/{numero}_{MM-DD}  = { id }  → la tarjeta de ese WhatsApp con ese cumpleaños
+const llaveTel = (tel, cumple) => (cumple ? `${tel}_${cumple}` : tel);
+const telValido = (t) => /^([2-9]\d{9}|1\d{10})$/.test(String(t || ""));
+const cumpleValido = (c) => /^[0-1]\d-[0-3]\d$/.test(String(c || ""));
+
+// Busca la tarjeta de un WhatsApp + cumpleaños. Devuelve { cliente } si es suya,
+// { yaTiene: true } si ese número ya tiene tarjeta (con otro cumpleaños o sin él), o {} si no tiene.
+export async function buscarTarjeta(tel, cumple) {
+  try { return await buscarTarjeta_(tel, cumple); }
+  catch (ex) { if (ex.code === "permission-denied") return {}; throw ex; }   // reglas viejas: se sigue como antes
+}
+async function buscarTarjeta_(tel, cumple) {
+  if (cumple) {
+    const k = await getDoc(doc(db, "tels", llaveTel(tel, cumple)));
+    if (k.exists() && k.data().id) {
+      let s = await getDoc(doc(db, "clientes", k.data().id));
+      if (s.exists() && s.data().unidoA) s = await getDoc(doc(db, "clientes", s.data().unidoA));
+      if (s.exists() && s.data().telefono === tel) return { cliente: { id: s.id, ...s.data() } };
+    }
+  }
+  const m = await getDoc(doc(db, "tels", tel));
+  return m.exists() ? { yaTiene: true } : {};
+}
+
+// Crea la tarjeta y su índice al mismo tiempo. Si alguien registró ese WhatsApp un segundo antes, falla y no crea nada.
+export async function crearTarjeta(datos) {
+  const ref = doc(collection(db, "clientes"));
+  const lote = writeBatch(db);
+  lote.set(ref, datos);
+  lote.set(doc(db, "tels", datos.telefono), {});
+  if (cumpleValido(datos.cumple)) lote.set(doc(db, "tels", llaveTel(datos.telefono, datos.cumple)), { id: ref.id });
+  try { await lote.commit(); }
+  catch (ex) {
+    if (ex.code !== "permission-denied") throw ex;
+    // Si ni siquiera se puede leer el índice, las reglas nuevas no están publicadas: se crea la tarjeta sola, como antes
+    const hayReglas = await getDoc(doc(db, "tels", datos.telefono)).then(() => true, () => false);
+    if (hayReglas) throw ex;
+    await setDoc(ref, datos);
+  }
+  return ref.id;
+}
+
+// Panel: agrega al índice una tarjeta creada ahí (no rompe nada si falla)
+export async function indexarTarjeta(id, tel, cumple) {
+  if (!telValido(tel)) return;
+  try {
+    await setDoc(doc(db, "tels", tel), {});
+    if (cumpleValido(cumple)) await setDoc(doc(db, "tels", llaveTel(tel, cumple)), { id });
+  } catch (ex) { console.error(ex); }
+}
+
+// Panel: revisa todas las tarjetas y llena el índice que falte (la más antigua de cada número gana)
+export async function indexarTodas(clientes) {
+  const hay = new Map((await getDocs(collection(db, "tels"))).docs.map((d) => [d.id, d.data().id || ""]));
+  const quiere = new Map();
+  [...clientes].filter((c) => !c.unidoA && telValido(c.telefono))
+    .sort((a, b) => ((a.creado && a.creado.seconds) || 0) - ((b.creado && b.creado.seconds) || 0))
+    .forEach((c) => {
+      if (!quiere.has(c.telefono)) quiere.set(c.telefono, "");
+      const k = llaveTel(c.telefono, c.cumple);
+      if (cumpleValido(c.cumple) && !quiere.has(k)) quiere.set(k, c.id);
+    });
+  const ids = new Set(clientes.filter((c) => !c.unidoA).map((c) => c.id));
+  const falta = [...quiere].filter(([k, id]) => !hay.has(k) || (id && hay.get(k) !== id && !ids.has(hay.get(k))));
+  for (let i = 0; i < falta.length; i += 400) {
+    const lote = writeBatch(db);
+    falta.slice(i, i + 400).forEach(([k, id]) => lote.set(doc(db, "tels", k), id ? { id } : {}));
+    await lote.commit();
+  }
+  return falta.length;
+}

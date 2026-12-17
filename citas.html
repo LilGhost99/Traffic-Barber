@@ -162,7 +162,7 @@ button{font:inherit;color:inherit}
 <div class="velo hidden" id="velo"><div class="hoja" id="hoja" role="dialog" aria-modal="true"></div></div>
 
 <script type="module">
-import { db, auth, configurado, escapar, diaDe, durDe, aplicarServicios, sillaLibre, slotId, sillasDe } from "./firebase.js";
+import { db, auth, configurado, escapar, diaDe, durDe, aplicarServicios, sillaLibre, slotId, sillasDe, indexarTarjeta } from "./firebase.js";
 import { NEGOCIO } from "./firebase-config.js";
 import { signInWithEmailAndPassword, onAuthStateChanged, signOut, GoogleAuthProvider, signInWithPopup, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { collection, doc, getDoc, getDocs, addDoc, writeBatch, limit, query, where, onSnapshot, updateDoc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -388,6 +388,7 @@ async function guardarNueva() {
       else {
         const ref = await addDoc(collection(db, "clientes"), { nombre, telefono, cumple: "", sellos: 0, facialCanjeado: false, tarjetas: 0, creado: serverTimestamp() });
         clienteId = ref.id; nuevaTarjeta = true;
+        indexarTarjeta(ref.id, telefono, "");
       }
     }
     const ref = doc(collection(db, "citas")), extra = silla > 1 ? { silla } : {};

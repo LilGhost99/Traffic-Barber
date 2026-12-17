@@ -517,7 +517,7 @@
 </main>
 
 <script type="module">
-import { db, auth, configurado, MESES, esMesDeCumple, cumpleBonito, escapar, pintarSellos, premiosDe, diaDe, horasCitaDe, agendaLimpia, chocaHora, horaBonita, durDe, aplicarServicios, sillaLibre, slotId, sillasDe } from "./firebase.js";
+import { db, auth, configurado, MESES, esMesDeCumple, cumpleBonito, escapar, pintarSellos, premiosDe, diaDe, horasCitaDe, agendaLimpia, chocaHora, horaBonita, durDe, aplicarServicios, sillaLibre, slotId, sillasDe, indexarTarjeta, indexarTodas } from "./firebase.js";
 import { NEGOCIO } from "./firebase-config.js";
 const SLUG = NEGOCIO.nombre.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 import { signInWithEmailAndPassword, onAuthStateChanged, signOut, GoogleAuthProvider, signInWithPopup, signInWithRedirect, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -619,6 +619,8 @@ async function cargarListas() {
     const snap = await getDocs(collection(db, "clientes"));
     // Las tarjetas que se unieron a otra (unidoA) ya no cuentan como cliente aparte
     clientes = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(c => !c.unidoA);
+    // Una vez por sesión: llena el índice de WhatsApp para que la página no cree tarjetas repetidas
+    if (!window.__indexado) { window.__indexado = true; indexarTodas(clientes).catch(ex => console.error(ex)); }
   } catch (ex) {
     console.error(ex);
     ["listaTodos","listaNuevos","listaCumple"].forEach(i => $(i).innerHTML = '<span class="muted">No se pudo cargar.</span>');
@@ -1008,7 +1010,11 @@ async function atenderCita(c, boton) {
   }
   boton.disabled = true; boton.textContent = "Sellando…";
   try {
-    const { id, unidas } = await unificarTarjetas(c.telefono, c.clienteId);
+    let { id, unidas } = await unificarTarjetas(c.telefono, c.clienteId);
+    if (!id) {   // apartó con un WhatsApp que no tiene tarjeta: se le crea
+      const ref = await addDoc(collection(db, "clientes"), { nombre: c.nombre, telefono: c.telefono, cumple: "", sellos: 0, facialCanjeado: false, tarjetas: 0, creado: serverTimestamp() });
+      id = ref.id; indexarTarjeta(id, c.telefono, "");
+    }
     await abrirCliente(id);
     const ok = await accion("sello", selloCambio, r => (unidas ? "Tenía tarjeta repetida, ya se juntaron en una. " : "") + selloMensaje(r));
     if (!ok) { boton.disabled = false; boton.textContent = "Llegó · sellar"; return; }
@@ -1155,11 +1161,12 @@ $("formAgenda").addEventListener("submit", async (e) => {
     let clienteId = agClienteId, nuevaTarjeta = false;
     if (!clienteId) {
       const d = Number($("agDia").value), m = Number($("agMes").value);
+      const cumple = d && m ? String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0") : "";
       const ref = await addDoc(collection(db, "clientes"), {
-        nombre, telefono, cumple: d && m ? String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0") : "",
-        sellos: 0, facialCanjeado: false, tarjetas: 0, creado: serverTimestamp()
+        nombre, telefono, cumple, sellos: 0, facialCanjeado: false, tarjetas: 0, creado: serverTimestamp()
       });
       clienteId = ref.id; nuevaTarjeta = true;
+      indexarTarjeta(ref.id, telefono, cumple);
     }
     const ref = doc(collection(db, "citas"));
     const datos = {
@@ -1808,6 +1815,7 @@ $("formNuevo").addEventListener("submit", async (e) => {
         sellos: 0, facialCanjeado: false, tarjetas: 0,
         creado: serverTimestamp()
       });
+      indexarTarjeta(ref.id, telefono, cumple);
       cerrarNuevo();
       await abrirCliente(ref.id);
       $("dMsg").textContent = "Tarjeta creada ✓ Séllale la visita de hoy y mándale su tarjeta por WhatsApp.";

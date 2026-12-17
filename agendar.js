@@ -1,6 +1,6 @@
 // Agendar cita: elige servicio, día (calendario) y hora → se crea la tarjeta (si no tiene),
 // se aparta la hora en "ocupados" y se guarda la cita. Todo cae directo en el panel.
-import { db, configurado, MESES, escapar, diaDe, horasCitaDe, horaBonita, durDe, aplicarServicios, sillaLibre, slotId, sillasDe } from "./firebase.js";
+import { db, configurado, MESES, escapar, diaDe, horasCitaDe, horaBonita, durDe, aplicarServicios, sillaLibre, slotId, sillasDe, buscarTarjeta, crearTarjeta } from "./firebase.js";
 import { NEGOCIO } from "./firebase-config.js";
 import { collection, addDoc, doc, getDoc, getDocs, serverTimestamp, writeBatch, onSnapshot, query, where } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
@@ -288,6 +288,23 @@ function error(t, donde) {
 }
 $("formCita").addEventListener("input", (e) => { if (e.target.closest(".paso.falta")) quitarFalta(); });
 
+// Si algo falla al apartar, que no se pierda el cliente: botón para pedir la cita por WhatsApp
+function errorConWhats(t, datos) {
+  error(t);
+  const s = datos.servicio, txt = [
+    `Hola, quiero apartar una cita en ${NEGOCIO.nombre} 💈 (la página no me dejó)`,
+    s ? `• Servicio: ${s.nombre}` : "", datos.fecha ? `• Día: ${fechaLarga(datos.fecha)}` : "",
+    datos.hora ? `• Hora: ${horaCorta(datos.hora)}` : "", datos.nombre ? `• A nombre de: ${datos.nombre}` : ""
+  ].filter(Boolean).join("\n");
+  const a = document.createElement("a");
+  a.className = "btn btn-primary"; a.style.cssText = "display:flex;margin-top:10px";
+  a.href = `https://wa.me/${NEGOCIO.whatsapp}?text=${encodeURIComponent(txt)}`; a.target = "_blank"; a.rel = "noopener";
+  a.textContent = "Apartar por WhatsApp";
+  $("errorCita").appendChild(a);
+}
+// Firebase avisa con un código; solo "unavailable" significa de verdad que no hay internet
+const sinInternet = (ex) => !navigator.onLine || (ex && ["unavailable", "deadline-exceeded"].includes(ex.code));
+
 $("formCita").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("errorCita").classList.add("hidden");
@@ -322,15 +339,31 @@ $("formCita").addEventListener("submit", async (e) => {
   const cobro = precioCon(servicio, fecha);
   const btn = $("btnApartar");
   btn.disabled = true; btn.textContent = "Apartando…";
+  // Internet lento: no se cancela nada, solo se avisa y se da la opción de WhatsApp
+  const lento = setTimeout(() => {
+    btn.textContent = "Sigue apartando…";
+    errorConWhats("Tu internet va lento. Espera unos segundos sin cerrar la página, o pide tu cita por WhatsApp.", { servicio, fecha, hora, nombre });
+  }, 15000);
+  let yaTenia = false;   // ese WhatsApp ya tiene tarjeta (con otro cumpleaños): no se crea otra
   try {
     let nuevaTarjeta = false;
     if (!cliente && !sinTarjeta) {
-      const ref = await addDoc(collection(db, "clientes"), {
-        nombre, telefono, cumple, sellos: 0, facialCanjeado: false, tarjetas: 0, creado: serverTimestamp()
-      });
-      cliente = { id: ref.id, nombre, telefono, sellos: 0 };   // si la cita falla, no se crea otra tarjeta
-      nuevaTarjeta = true;
-      if (!otraPersona) guardarId(ref.id);
+      // ¿Ya tiene tarjeta con ese WhatsApp? Así no se le crea otra
+      let enc = await buscarTarjeta(telefono, cumple);
+      if (!enc.cliente && !enc.yaTiene) {
+        try {
+          const id = await crearTarjeta({ nombre, telefono, cumple, sellos: 0, facialCanjeado: false, tarjetas: 0, creado: serverTimestamp() });
+          enc = { cliente: { id, nombre, telefono, sellos: 0 } };
+          nuevaTarjeta = true;
+        } catch (ex) {
+          if (sinInternet(ex)) throw ex;
+          enc = await buscarTarjeta(telefono, cumple);   // alguien lo registró justo antes
+        }
+      }
+      if (enc.cliente) {
+        cliente = { id: enc.cliente.id, nombre: enc.cliente.nombre || nombre, telefono, sellos: enc.cliente.sellos || 0 };   // si la cita falla, no se crea otra tarjeta
+        if (!otraPersona) guardarId(cliente.id);
+      } else yaTenia = true;
     }
     // Se aparta la hora y se guarda la cita juntas: si alguien ya la ganó, no se guarda nada.
     // Si justo le ganaron ese lugar, se intenta en el otro lugar libre de la misma hora (cuando hay 2 sillas).
@@ -361,15 +394,19 @@ $("formCita").addEventListener("submit", async (e) => {
         ocupados.set(id, { fecha, hora, min: 60, silla, todas: false });   // ese lugar ya lo ganaron: se prueba el siguiente
       }
     }
-    mostrarListo({ folio: "TB-" + ref.id.slice(0, 5).toUpperCase(), servicio, fecha, hora, barbero, comentario, nombre, nuevaTarjeta, cobro });
+    clearTimeout(lento);
+    mostrarListo({ folio: "TB-" + ref.id.slice(0, 5).toUpperCase(), servicio, fecha, hora, barbero, comentario, nombre, nuevaTarjeta, cobro, yaTenia });
   } catch (ex) {
+    clearTimeout(lento);
     console.error(ex);
-    error("No pudimos apartar tu cita. Revisa tu conexión e intenta de nuevo.");
+    errorConWhats(sinInternet(ex)
+      ? "No hay conexión a internet. Revisa tu señal e intenta de nuevo, o pide tu cita por WhatsApp."
+      : "No se pudo apartar esa hora. Intenta con otra hora, o pide tu cita por WhatsApp.", { servicio, fecha, hora, nombre });
     btn.disabled = false; btn.textContent = "Apartar cita";
   }
 });
 
-function mostrarListo({ folio, servicio, fecha, hora, barbero, comentario, nombre, nuevaTarjeta, cobro }) {
+function mostrarListo({ folio, servicio, fecha, hora, barbero, comentario, nombre, nuevaTarjeta, cobro, yaTenia }) {
   const lineas = [
     `Hola, acabo de apartar mi cita en ${NEGOCIO.nombre} 💈`,
     "",
@@ -400,12 +437,14 @@ function mostrarListo({ folio, servicio, fecha, hora, barbero, comentario, nombr
   $("ticket").innerHTML = filas.map(([a, b]) => `<div><span>${a}</span>${b}</div>`).join("");
   $("btnTarjeta").classList.toggle("hidden", !cliente);
   if (cliente) $("btnTarjeta").href = "tarjeta.html?id=" + encodeURIComponent(cliente.id);
-  $("notaTarjeta").textContent = !cliente
+  $("notaTarjeta").textContent = yaTenia
+    ? "Ese WhatsApp ya tiene tarjeta de sellos. Al llegar a tu cita te ponemos tu sello en ella."
+    : !cliente
     ? "Apartaste solo con tu nombre, así que esta cita no junta sellos. Cuando quieras tu tarjeta, pídela en la barbería."
     : nuevaTarjeta
     ? "Te creamos tu tarjeta de sellos. Al llegar a tu cita te ponemos tu sello."
     : "Al llegar a tu cita te ponemos tu sello en tu tarjeta.";
-  if (!cliente) $("leadListo").textContent = "Tu hora ya quedó apartada a tu nombre. Como no dejaste WhatsApp, avísanos tú con el botón de abajo para confirmarte.";
+  if (!cliente && !yaTenia) $("leadListo").textContent = "Tu hora ya quedó apartada a tu nombre. Como no dejaste WhatsApp, avísanos tú con el botón de abajo para confirmarte.";
 
   $("formCita").classList.add("hidden");
   document.querySelector(".page-head").classList.add("hidden");
