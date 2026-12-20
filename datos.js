@@ -1,5 +1,5 @@
 // Datos en vivo desde el panel de admin: promociones, premios y reseñas.
-import { db, configurado, escapar, premioCorto, aplicarServicios } from "./firebase.js";
+import { db, configurado, escapar, premioCorto, aplicarServicios, aplicarEspecial } from "./firebase.js";
 import { NEGOCIO } from "./firebase-config.js";
 import { collection, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
@@ -78,7 +78,10 @@ if (configurado) {
   // Precios que el barbero cambia desde el panel
   if (document.getElementById("listaPrecios")) {
     onSnapshot(doc(db, "config", "servicios"), (snap) => {
-      if (snap.exists() && aplicarServicios(NEGOCIO, snap.data())) document.dispatchEvent(new CustomEvent("tb-servicios"));
+      if (!snap.exists()) return;
+      aplicarEspecial(NEGOCIO, snap.data());
+      aplicarServicios(NEGOCIO, snap.data());
+      document.dispatchEvent(new CustomEvent("tb-servicios"));
     }, (ex) => console.error(ex));
   }
 

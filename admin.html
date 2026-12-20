@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,800;1,900&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="colores.css?v=11">
-<link rel="stylesheet" href="app.css?v=13">
+<link rel="stylesheet" href="app.css?v=14">
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <script type="module" src="marca.js"></script>
 </head>
@@ -465,6 +465,16 @@
     <p id="svMsg" class="aviso ok hidden" role="status"></p>
 
     <div class="box">
+      <h2>Precios por día</h2>
+      <p class="muted" style="font-size:14px;margin:4px 0 12px;line-height:1.5">Para días con otro precio (ej. 24 y 31 de dic). Esos días se cobra este precio, con o sin cita, y no aplican promos. Deja vacío el servicio que no cambia.</p>
+      <div id="espDias" class="esp-dias"></div>
+      <div class="esp-add"><input type="date" id="espFecha" aria-label="Día con precio especial"><button class="btn btn-ghost" type="button" id="espAgregar">+ Agregar día</button></div>
+      <div id="espPrecios" class="esp-precios"></div>
+      <button class="btn btn-primary btn-block" type="button" id="espGuardar" style="margin-top:12px" disabled>Guardar precios por día</button>
+      <p id="espMsg" class="aviso ok hidden" role="status"></p>
+    </div>
+
+    <div class="box">
       <h2>Al agendar en la página</h2>
       <div class="sv-opc" style="display:block">
         <b>Citas a la misma hora</b>
@@ -517,7 +527,7 @@
 </main>
 
 <script type="module">
-import { db, auth, configurado, MESES, esMesDeCumple, cumpleBonito, escapar, pintarSellos, premiosDe, diaDe, horasCitaDe, agendaLimpia, chocaHora, horaBonita, durDe, aplicarServicios, sillaLibre, slotId, sillasDe, indexarTarjeta, indexarTodas } from "./firebase.js";
+import { db, auth, configurado, MESES, esMesDeCumple, cumpleBonito, escapar, pintarSellos, premiosDe, diaDe, horasCitaDe, agendaLimpia, chocaHora, horaBonita, durDe, aplicarServicios, sillaLibre, slotId, sillasDe, indexarTarjeta, indexarTodas, aplicarEspecial, precioDia } from "./firebase.js";
 import { NEGOCIO } from "./firebase-config.js";
 const SLUG = NEGOCIO.nombre.toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 import { signInWithEmailAndPassword, onAuthStateChanged, signOut, GoogleAuthProvider, signInWithPopup, signInWithRedirect, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -1070,7 +1080,7 @@ function pintarAgHoras() {
 }
 function pintarAgServicios() {
   $("agServicios").innerHTML = NEGOCIO.servicios.map(sv => {
-    const precio = agCuando === "ahora" ? sv.sinCita : sv.conCita;
+    const precio = agCuando === "ahora" ? precioDia(NEGOCIO, sv, fechaISO(new Date()), false) : precioDia(NEGOCIO, sv, $("agFecha").value, true);
     return `<button type="button" class="serv" data-serv="${escapar(sv.id)}" aria-pressed="${agServ === sv.id}"><b>${escapar(sv.nombre)}</b><span>${pesos(precio)}</span></button>`;
   }).join("");
 }
@@ -1108,7 +1118,7 @@ function abrirAgenda(opc = {}) {
 function cerrarAgenda() { $("formAgenda").classList.add("hidden"); document.querySelectorAll("[data-nueva-cita]").forEach(b => b.classList.remove("hidden")); }
 document.querySelectorAll("[data-nueva-cita]").forEach(b => b.addEventListener("click", () => abrirAgenda()));
 $("agCancelar").addEventListener("click", cerrarAgenda);
-$("agFecha").addEventListener("change", pintarAgHoras);
+$("agFecha").addEventListener("change", () => { pintarAgHoras(); pintarAgServicios(); });
 $("formAgenda").addEventListener("click", (e) => {
   const c = e.target.closest("[data-cuando]"); if (c) return ponerCuando(c.dataset.cuando);
   const h = e.target.closest("[data-hora]"); if (h && !h.disabled) { agHora = h.dataset.hora; seg($("agHoras"), "data-hora", agHora); return; }
@@ -1171,7 +1181,7 @@ $("formAgenda").addEventListener("submit", async (e) => {
     const ref = doc(collection(db, "citas"));
     const datos = {
       nombre, telefono, servicioId: sv.id, servicio: sv.nombre,
-      precio: ahora ? sv.sinCita : sv.conCita, precioNormal: ahora ? sv.sinCita : sv.conCita, min: sv.min || 60,
+      precio: precioDia(NEGOCIO, sv, fecha, !ahora), precioNormal: precioDia(NEGOCIO, sv, fecha, !ahora), min: sv.min || 60,
       fecha, hora, promo: "", barbero: $("agBarbero").value || "", comentario: $("agNota").value.trim().slice(0, 120),
       clienteId, nuevaTarjeta, estado: "confirmada", origen: ahora ? "walkin" : "panel",
       creado: serverTimestamp(), por: auth.currentUser?.email || "", ...(silla > 1 ? { silla } : {})
@@ -1567,7 +1577,7 @@ $("listaMov").addEventListener("click", async (e) => {
 // --- Formulario de cobro
 function pintarServiciosCaja() {
   $("cjServicios").innerHTML = NEGOCIO.servicios.map(sv => {
-    const precio = cobroConCita ? sv.conCita : sv.sinCita;
+    const precio = precioDia(NEGOCIO, sv, fechaISO(new Date()), cobroConCita);
     return `<button type="button" class="serv" data-serv="${escapar(sv.id)}" aria-pressed="${servSel === sv.id}"><b>${escapar(sv.nombre)}</b><span>${pesos(precio)}</span></button>`;
   }).join("") + `<button type="button" class="serv" data-serv="otro" aria-pressed="${servSel === "otro"}"><b>Otro</b><span>escribe el monto</span></button>`;
 }
@@ -1595,11 +1605,11 @@ $("btnGasto").addEventListener("click", () => { metodoGasto = "efectivo"; seg($(
 $("formCobro").addEventListener("click", (e) => {
   const c = e.target.closest("[data-cita]");
   if (c) { cobroConCita = c.dataset.cita === "si"; seg($("formCobro"), "data-cita", c.dataset.cita);
-    const sv = NEGOCIO.servicios.find(x => x.id === servSel); if (sv) $("cjMonto").value = cobroConCita ? sv.conCita : sv.sinCita;
+    const sv = NEGOCIO.servicios.find(x => x.id === servSel); if (sv) $("cjMonto").value = precioDia(NEGOCIO, sv, fechaISO(new Date()), cobroConCita);
     pintarServiciosCaja(); return; }
   const s2 = e.target.closest("[data-serv]");
   if (s2) { servSel = s2.dataset.serv; const sv = NEGOCIO.servicios.find(x => x.id === servSel);
-    $("cjMonto").value = sv ? (cobroConCita ? sv.conCita : sv.sinCita) : "";
+    $("cjMonto").value = sv ? precioDia(NEGOCIO, sv, fechaISO(new Date()), cobroConCita) : "";
     $("cjOtroWrap").classList.toggle("hidden", !!sv); if (!sv) $("cjOtro").focus();
     pintarServiciosCaja(); return; }
   const m = e.target.closest("#cjMetodo [data-metodo]");
@@ -2300,7 +2310,51 @@ $("svSillas").addEventListener("click", async (e) => {
     msg.className = "aviso ok"; msg.textContent = n > 1 ? `Listo: ya caben ${n} citas a la misma hora.` : "Listo: una sola cita por hora.";
   } catch (ex) { console.error(ex); msg.className = "aviso error"; msg.textContent = "No se pudo guardar. Intenta de nuevo."; }
 });
+// ---------- Precios por día (config/servicios.especial) ----------
+let espEdit = { dias: [], precios: {} }, espSucio = false;
+const espDeNegocio = () => ({ dias: [...((NEGOCIO.especial || {}).dias || [])].sort(), precios: { ...((NEGOCIO.especial || {}).precios || {}) } });
+const fechaCorta = (f) => { const [y, m, d] = f.split("-").map(Number); return `${NOMBRE_DIA[new Date(y, m - 1, d).getDay()].slice(0, 3)} ${d} ${MESES[m - 1].slice(0, 3)}`; };
+function espMarcar() { espSucio = true; $("espGuardar").disabled = false; $("espMsg").classList.add("hidden"); }
+function pintarEspecial() {
+  const hoy = fechaISO(new Date());
+  $("espDias").innerHTML = espEdit.dias.length
+    ? espEdit.dias.map(f => `<span class="esp-dia${f < hoy ? " pasado" : ""}">${fechaCorta(f)}<button type="button" data-quitar="${f}" aria-label="Quitar ${fechaCorta(f)}">✕</button></span>`).join("")
+    : `<span class="muted" style="font-size:14px">Ningún día todavía.</span>`;
+  $("espPrecios").innerHTML = NEGOCIO.servicios.map(s => `<label class="esp-fila"><span>${escapar(s.nombre)}<small>normal $${s.conCita}</small></span>
+    <span class="sv-precio"><span aria-hidden="true">$</span><input type="number" inputmode="numeric" min="0" max="10000" data-esp="${escapar(s.id)}" value="${espEdit.precios[s.id] || ""}" placeholder="—" aria-label="Precio especial de ${escapar(s.nombre)}"></span></label>`).join("");
+  $("espGuardar").disabled = !espSucio;
+}
+$("espAgregar").addEventListener("click", () => {
+  const f = $("espFecha").value;
+  if (!f) { $("espFecha").focus(); return; }
+  if (!espEdit.dias.includes(f)) { espEdit.dias.push(f); espEdit.dias.sort(); espMarcar(); }
+  $("espFecha").value = ""; pintarEspecial();
+});
+$("espDias").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-quitar]"); if (!b) return;
+  espEdit.dias = espEdit.dias.filter(f => f !== b.dataset.quitar); espMarcar(); pintarEspecial();
+});
+$("espPrecios").addEventListener("input", (e) => {
+  const id = e.target.dataset.esp; if (!id) return;
+  const v = Math.round(Number(e.target.value));
+  if (e.target.value === "" || !(v > 0)) delete espEdit.precios[id]; else espEdit.precios[id] = Math.min(v, 10000);
+  espMarcar(); $("espGuardar").disabled = false;
+});
+$("espGuardar").addEventListener("click", async () => {
+  const msg = $("espMsg"), btn = $("espGuardar");
+  const hoy = fechaISO(new Date());
+  const especial = { dias: espEdit.dias.filter(f => f >= hoy), precios: espEdit.precios };   // los días que ya pasaron se quitan solos
+  btn.disabled = true;
+  try {
+    await setDoc(doc(db, "config", "servicios"), { especial, actualizado: serverTimestamp() }, { merge: true });
+    espSucio = false;
+    msg.className = "aviso ok";
+    msg.textContent = especial.dias.length && Object.keys(especial.precios).length ? "Guardado. Esos días la página, el panel y la caja ya cobran ese precio." : "Guardado. No hay días con precio especial.";
+  } catch (ex) { console.error(ex); btn.disabled = false; msg.className = "aviso error"; msg.textContent = "No se pudo guardar. Intenta de nuevo."; }
+});
+
 function escucharServicios() {
+  espEdit = espDeNegocio(); pintarEspecial();
   svEdit = svDeNegocio(); pintarServiciosEd();
   onSnapshot(doc(db, "config", "servicios"), (s) => {
     const d = s.exists() ? s.data() : null;
@@ -2308,7 +2362,9 @@ function escucharServicios() {
     const antes = SILLAS; SILLAS = sillasDe(NEGOCIO, d);
     $("svSillas").querySelectorAll("[data-sillas]").forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.sillas) === SILLAS)));
     if (antes !== SILLAS) { pintarCitas(); if (tabActual === "agenda") pintarCalAdmin(); if (!$("formAgenda").classList.contains("hidden")) pintarAgHoras(); }
-    if (!aplicarServicios(NEGOCIO, d)) return;
+    aplicarEspecial(NEGOCIO, d);
+    if (!espSucio) { espEdit = espDeNegocio(); pintarEspecial(); }
+    if (!aplicarServicios(NEGOCIO, d)) { pintarAgServicios(); pintarServiciosCaja(); return; }
     pintarAgServicios(); pintarServiciosCaja(); pintarSelectPromo();
     if (!svSucio) { svEdit = svDeNegocio(); pintarServiciosEd(); }
   }, (ex) => console.error(ex));

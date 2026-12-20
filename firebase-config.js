@@ -35,6 +35,13 @@ export const NEGOCIO = {
   // Actualiza estrellas y reseñas cada mes o dos.
   google: { placeId: "ChIJnW-ZsGyh0YURKsS65CJwEzI", estrellas: 4.9, resenas: 156 },
 
+  // Precios especiales de ciertos días (se cambian en el panel: Más → Precios → Precios por día).
+  // Esos días se cobra este precio (con o sin cita) y no aplican promos.
+  especial: {
+    dias: ["2026-12-23", "2026-12-24", "2026-12-30", "2026-12-31"],
+    precios: { "corte": 200, "corte-barba": 300 }
+  },
+
   whatsapp: "525573794461",          // con 52 al inicio, sin espacios
   redes: {                           // link completo; las que dejes vacías no aparecen
     facebook: "https://www.facebook.com/profile.php?id=61577432973040",

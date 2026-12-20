@@ -162,7 +162,7 @@ button{font:inherit;color:inherit}
 <div class="velo hidden" id="velo"><div class="hoja" id="hoja" role="dialog" aria-modal="true"></div></div>
 
 <script type="module">
-import { db, auth, configurado, escapar, diaDe, durDe, aplicarServicios, sillaLibre, slotId, sillasDe, indexarTarjeta } from "./firebase.js";
+import { db, auth, configurado, escapar, diaDe, durDe, aplicarServicios, sillaLibre, slotId, sillasDe, indexarTarjeta, aplicarEspecial, precioDia } from "./firebase.js";
 import { NEGOCIO } from "./firebase-config.js";
 import { signInWithEmailAndPassword, onAuthStateChanged, signOut, GoogleAuthProvider, signInWithPopup, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { collection, doc, getDoc, getDocs, addDoc, writeBatch, limit, query, where, onSnapshot, updateDoc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -217,7 +217,7 @@ function escuchar() {
   onSnapshot(doc(db, "config", "agenda"), s => { agenda = s.exists() ? s.data() : null; pintar(); }, () => {});
   // Para agendar desde aquí: horas bloqueadas, servicios/precios del panel y cuántas citas caben por hora
   onSnapshot(query(collection(db, "ocupados"), where("fecha", ">=", fechaISO(new Date()))), s => { ocupados = s.docs.map(d => d.data()); }, () => {});
-  onSnapshot(doc(db, "config", "servicios"), s => { const d = s.exists() ? s.data() : null; SILLAS = sillasDe(NEGOCIO, d); aplicarServicios(NEGOCIO, d); }, () => {});
+  onSnapshot(doc(db, "config", "servicios"), s => { const d = s.exists() ? s.data() : null; SILLAS = sillasDe(NEGOCIO, d); aplicarEspecial(NEGOCIO, d); aplicarServicios(NEGOCIO, d); }, () => {});
 }
 // Lo ocupado de un día: citas activas + horas bloqueadas (todas = apaga todos los lugares)
 const tomadas = f => citas.filter(c => c.fecha === f).map(c => ({ hora: c.hora, min: minDe(c), silla: Number(c.silla) || 1 }))
@@ -360,7 +360,7 @@ function abrirNueva(hora) {
       </div>
       <label>WhatsApp <small>(opcional · con número se le sella su tarjeta)</small><input id="nvTel" type="tel" inputmode="numeric" maxlength="11" autocomplete="off" placeholder="10 dígitos"></label>
       <label style="margin-bottom:0">Servicio</label>
-      <div class="nv-serv" id="nvServ">${NEGOCIO.servicios.map(s => `<button type="button" data-serv="${escapar(s.id)}" aria-pressed="false"><b>${escapar(s.nombre)}</b><span>$${s.conCita} · ${s.min || 60} min</span></button>`).join("")}</div>
+      <div class="nv-serv" id="nvServ">${NEGOCIO.servicios.map(s => `<button type="button" data-serv="${escapar(s.id)}" aria-pressed="false"><b>${escapar(s.nombre)}</b><span>$${precioDia(NEGOCIO, s, dia)} · ${s.min || 60} min</span></button>`).join("")}</div>
       <div id="nvErr" class="aviso hidden" role="alert"></div>
       <div class="acc">
         <button class="b prim" type="submit" id="nvGuardar">Agendar</button>
@@ -394,7 +394,7 @@ async function guardarNueva() {
     const ref = doc(collection(db, "citas")), extra = silla > 1 ? { silla } : {};
     const lote = writeBatch(db);
     lote.set(ref, {
-      nombre, telefono, servicioId: sv.id, servicio: sv.nombre, precio: sv.conCita, precioNormal: sv.conCita, min,
+      nombre, telefono, servicioId: sv.id, servicio: sv.nombre, precio: precioDia(NEGOCIO, sv, dia), precioNormal: precioDia(NEGOCIO, sv, dia), min,
       fecha: dia, hora, promo: "", barbero: "", comentario: "", clienteId, nuevaTarjeta,
       estado: "confirmada", origen: "panel", creado: serverTimestamp(), por: auth.currentUser?.email || "", ...extra
     });

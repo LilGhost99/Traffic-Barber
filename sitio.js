@@ -1,6 +1,7 @@
 // Partes de la página que salen de firebase-config.js (precios, barberos, pago, horario).
 // No depende de Firebase: si no hay internet a Google, esto igual se muestra.
 import { NEGOCIO } from "./firebase-config.js";
+import { textoEspecial } from "./precios.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -24,6 +25,12 @@ function pintarPrecios() {
       `<span class="p-con">${s.desde ? "desde " : ""}${pesos(s.conCita)}</span><span class="p-ir" aria-hidden="true">›</span></a>`
     ).join("");
   if ($("notaPrecios") && NEGOCIO.notaPrecios) $("notaPrecios").textContent = NEGOCIO.notaPrecios;
+  // Días con precio especial (ej. 24 y 31 de dic)
+  const d = new Date(), t = textoEspecial(NEGOCIO, `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
+  let nota = $("notaEspecial");
+  if (!nota) { nota = document.createElement("p"); nota.id = "notaEspecial"; nota.className = "nota-especial"; el.before(nota); }
+  nota.textContent = t ? "📅 Precio especial · " + t : "";
+  nota.classList.toggle("hidden", !t);
 }
 
 function pintarBeneficios() {

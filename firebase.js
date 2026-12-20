@@ -232,3 +232,8 @@ export async function indexarTodas(clientes) {
   }
   return falta.length;
 }
+
+
+
+// Precios por día (ej. 24 y 31 de diciembre): viven en precios.js para que la página los use sin Firebase
+export { aplicarEspecial, precioEspecial, precioDia, textoEspecial } from "./precios.js";

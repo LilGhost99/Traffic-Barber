@@ -1,6 +1,6 @@
 // Agendar cita: elige servicio, día (calendario) y hora → se crea la tarjeta (si no tiene),
 // se aparta la hora en "ocupados" y se guarda la cita. Todo cae directo en el panel.
-import { db, configurado, MESES, escapar, diaDe, horasCitaDe, horaBonita, durDe, aplicarServicios, sillaLibre, slotId, sillasDe, buscarTarjeta, crearTarjeta } from "./firebase.js";
+import { db, configurado, MESES, escapar, diaDe, horasCitaDe, horaBonita, durDe, aplicarServicios, sillaLibre, slotId, sillasDe, buscarTarjeta, crearTarjeta, aplicarEspecial, precioEspecial, textoEspecial } from "./firebase.js";
 import { NEGOCIO } from "./firebase-config.js";
 import { collection, addDoc, doc, getDoc, getDocs, serverTimestamp, writeBatch, onSnapshot, query, where } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
@@ -32,6 +32,9 @@ const DIAS_PROMO = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
 
 // Precio con la promo aplicada. Devuelve { precio, normal, aplica, motivo }
 function precioCon(s, fecha) {
+  // Días con precio especial (ej. 24 y 31 de dic): ese precio y sin promos
+  const esp = precioEspecial(NEGOCIO, s, fecha);
+  if (esp) return { precio: esp, normal: esp, aplica: false, motivo: promo ? "Ese día hay precio especial y no aplican promos." : "" };
   const normal = s.conCita;
   const p = promoInfo;
   if (!promo || !p || !p.tipo || !(Number(p.valor) > 0)) return { precio: normal, normal, aplica: false, motivo: "" };
@@ -49,11 +52,20 @@ function precioCon(s, fecha) {
 
 // ---------- Servicios ----------
 function pintarServicios() {
-  const pre = valor("servicio") || params.get("servicio");
-  $("opServicios").innerHTML = NEGOCIO.servicios.filter((s) => !s.soloCaja).map((s) => `
+  const pre = valor("servicio") || params.get("servicio"), dia = valor("dia");
+  $("opServicios").innerHTML = NEGOCIO.servicios.filter((s) => !s.soloCaja).map((s) => {
+    const esp = precioEspecial(NEGOCIO, s, dia);   // ya eligió un día con precio especial
+    return `
     <label class="opcion"><input type="radio" name="servicio" value="${escapar(s.id)}"${s.id === pre ? " checked" : ""}>
-      <span class="o-cuerpo"><span class="o-nombre">${escapar(s.nombre)}${s.sinCita !== s.conCita ? `<small>Sin cita ${pesos(s.sinCita)}</small>` : ""}</span>
-      <span class="o-precio">${s.desde ? "<small>desde</small>" : ""}${pesos(s.conCita)}</span></span></label>`).join("");
+      <span class="o-cuerpo"><span class="o-nombre">${escapar(s.nombre)}${!esp && s.sinCita !== s.conCita ? `<small>Sin cita ${pesos(s.sinCita)}</small>` : ""}</span>
+      <span class="o-precio">${s.desde && !esp ? "<small>desde</small>" : ""}${pesos(esp || s.conCita)}</span></span></label>`;
+  }).join("");
+  // Aviso de los días con precio especial
+  const t = textoEspecial(NEGOCIO, fechaISO(new Date()));
+  let nota = $("notaEspecial");
+  if (!nota) { nota = document.createElement("p"); nota.id = "notaEspecial"; nota.className = "nota-especial"; $("opServicios").before(nota); }
+  nota.textContent = t ? "📅 Precio especial · " + t : "";
+  nota.classList.toggle("hidden", !t);
 }
 
 // ---------- Barberos (solo si hay más de uno) ----------
@@ -166,7 +178,8 @@ function escucharOcupados() {
     if (!soloNombre) modo = "tarjeta";
     pintarModo();
     const antes = sillas; sillas = sillasDe(NEGOCIO, d);
-    if (aplicarServicios(NEGOCIO, d)) pintarServicios();
+    aplicarEspecial(NEGOCIO, d);
+    aplicarServicios(NEGOCIO, d); pintarServicios();
     if (antes !== sillas || d) { pintarDias(); pintarHoras(); resumen(); }
   }, (ex) => console.error(ex));
 }
@@ -460,7 +473,7 @@ pintarDias();
 prepararCumple();
 document.addEventListener("change", (e) => {
   if (e.target.name === "servicio") { pintarDias(); pintarHoras(); }   // otra duración → otras horas libres
-  if (e.target.name === "dia") { pintarHoras(); setTimeout(() => $("opHoras").scrollIntoView({ behavior: "smooth", block: "nearest" }), 60); }
+  if (e.target.name === "dia") { pintarServicios(); pintarHoras(); setTimeout(() => $("opHoras").scrollIntoView({ behavior: "smooth", block: "nearest" }), 60); }
   if (["servicio", "dia", "hora"].includes(e.target.name)) resumen();
   if (e.target.closest(".paso.falta")) quitarFalta();
 });
