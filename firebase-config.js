@@ -39,7 +39,7 @@ export const NEGOCIO = {
   // Esos días se cobra este precio (con o sin cita) y no aplican promos.
   especial: {
     dias: ["2026-12-23", "2026-12-24", "2026-12-30", "2026-12-31"],
-    precios: { "corte": 200, "corte-barba": 300 }
+    precios: { "corte": 200, "corte-barba": 300, "corte-pareja": 400 }
   },
 
   whatsapp: "525573794461",          // con 52 al inicio, sin espacios
